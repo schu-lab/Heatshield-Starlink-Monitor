@@ -1,6 +1,5 @@
 import type { DowntimeSummary } from './downtime'
 import type { HealthScoreBreakdown } from './score'
-import type { SunExposure } from './sun'
 
 export type RangeKey = '6h' | '24h' | '3d' | '7d'
 export type ViewerRangeKey = RangeKey | 'all'
@@ -294,9 +293,6 @@ export interface DashboardData {
   // Offline/throttled time in the selected range attributed by cause
   // (shared/downtime.ts, computed over rangeEvents).
   downtime: DowntimeSummary
-  // Where the sun is relative to the dish and whether that has historically
-  // meant throttling (shared/sun.ts; 14-day thermal lookback).
-  sunExposure: SunExposure
 }
 
 export interface SamplePage {

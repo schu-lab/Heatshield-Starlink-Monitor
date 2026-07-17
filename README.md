@@ -7,7 +7,7 @@
 Polls your dish on the LAN every five seconds, records every sample to a local SQLite
 database, opens and closes alert events automatically, and surfaces recurring heat
 behavior in a daily-aligned thermal ribbon. Attributes offline time to heat versus
-everything else, and models when direct sun will land on the dish face.
+everything else.
 
 ![The Heatshield dashboard during a real thermal shutdown: health score 0, throttle and shutdown markers across every chart, and the thermal ribbon turning orange then red](docs/images/dashboard.png)
 
@@ -38,7 +38,6 @@ everything else, and models when direct sun will land on the dish face.
 - **Live telemetry console** — health cards, plus throughput, latency, drop, and power charts, refreshed every 5 seconds.
 - **Thermal ribbon** — aligns multi-day data by hour so a recurring afternoon throttle pattern stands out at a glance. Buckets with no samples are labeled *Not collecting*, so app-off time can't be mistaken for an outage.
 - **Downtime attribution** — offline time in the selected range, merged into outage chains and split into **thermal versus other causes**, with heat-throttled time counted separately.
-- **Sun & heat risk** — a clear-sky solar model computes today's direct-sun window on the dish face (from its reported boresight) and raises a risk chip when direct sun coincides with recurring heat history.
 - **Insights view** — a live 123×123 SNR obstruction sky map, dish hardware and firmware, alignment, GPS readiness (not location), connected routers, obstruction statistics, and the dish's own outage log.
 - **Local history** — every sample is written to a local SQLite database and kept for 30 days by default (configurable up to 10 years). An optional login item starts collection with Windows/macOS, minimized to the tray.
 - **Automatic alerts** — unreachable dish, thermal throttle/shutdown, high latency, high drop rate, obstruction, and non-connected states.
@@ -116,15 +115,13 @@ Open **Settings** in the app to change any of the collector defaults:
 | Retention | `30 days` | Samples, closed events, and speed tests older than this are deleted while the collector runs. Range 1–3650. |
 | Launch at login | off | Registers a Windows/macOS login item that starts Heatshield minimized to the tray. Packaged builds only; re-synced on every launch. |
 
-The collector reconnects automatically and never performs reboot, stow, GPS, account, or cloud operations. Alert thresholds (latency, drop rate, obstruction, etc.) are also configurable in Settings, as are manual coordinates — they position the satellite sky view and the sun & heat risk model, and on newer Mini firmware (which no longer exposes dish GPS) they are the only position source.
+The collector reconnects automatically and never performs reboot, stow, GPS, account, or cloud operations. Alert thresholds (latency, drop rate, obstruction, etc.) are also configurable in Settings, as are manual coordinates — they position the satellite sky view, and on newer Mini firmware (which no longer exposes dish GPS) they are the only position source.
 
 ## Using Heatshield
 
 **Collector controls** — **Stop** in the top bar pauses polling and SQLite writes immediately; the current dashboard stays visible. **Start** reconnects and resumes at the configured interval. Relaunching the app always resumes collection.
 
 **Downtime panel** — the headline for the selected range: total offline time, split **thermal vs. other causes**, plus heat-throttled time (net of outages) and the worst day on 3d/7d. Overlapping or touching `thermal_shutdown` and `dish_unreachable` events merge into one outage chain, and a chain counts as thermal when any part of it was a confirmed thermal shutdown — the same inference the collector makes when a dish drops off the network while overheating.
-
-**Sun & heat risk** — computes the live solar position against the dish face (NOAA solar equations; boresight from telemetry, face-up model as fallback) and today's direct-sun window, then cross-references thermal events from the last 14 days. The chip reads **HIGH** when direct sun is on the face now — or lands within the hour — and heat events are recurring; **WATCH** for direct sun without that history. It needs a position: manual coordinates in Settings for most units, since newer Starlink firmware no longer exposes dish GPS on many Minis (where it is exposed, the live fix is used automatically).
 
 **Telemetry viewer** — Browse every recorded sample or filter to 6h / 24h / 3d / 7d. The viewer is paginated; selecting a row reveals its normalized flags, thermal state, optional temperature value, and the complete original gRPC payload.
 
@@ -196,8 +193,7 @@ npm run test:db     # database suite under Electron's Node runtime
 - **Temperature.** Most dish firmware does not expose an internal temperature. Heatshield shows it only if a recognizable field exists; otherwise it says *"Temperature not exposed."*
 - **Power** comes from `get_history` and may be absent or zero on unsupported hardware.
 - **No satellite identity.** Starlink does not expose the serving satellite; a satellite view would be inference, not a direct reading.
-- **Dish GPS.** Newer Starlink firmware has removed the local-GPS permission on many Mini units, so `get_location` returns PermissionDenied and the Dish GPS card reads *Locked* — that is the expected state, not a fault. Heatshield keeps polling quietly (units that still expose GPS work automatically) and uses manual coordinates everywhere else.
-- **Sun model.** The direct-sun window is clear-sky solar geometry — no weather, cloud cover, or ambient temperature input. It stays inactive until a position is set (manual coordinates on most units — see Dish GPS above), and falls back to a face-up panel model when the dish doesn't report a boresight.
+- **Dish GPS.** Newer Starlink firmware has removed the local-GPS permission on many Mini units, so `get_location` returns PermissionDenied and the Dish GPS card reads *Locked* — that is the expected state, not a fault. Heatshield keeps polling quietly (units that still expose GPS work automatically) and uses manual coordinates for the satellite sky view.
 - **Scope.** Router-triggered speed tests and active network diagnostics are outside Heatshield's read-only scope.
 - **Rendering.** Charts downsample long ranges for display, while the ribbon and CSV use all stored samples.
 

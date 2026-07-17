@@ -138,7 +138,7 @@ export const METRIC_EXPLAINERS: Record<MetricId, MetricExplainer> = {
     sourceNote:
       'A separate gRPC request, polled every 5 minutes (not every sample). Newer Starlink firmware has removed the local-GPS permission on many Mini units, so this request returns PermissionDenied and Heatshield shows “Locked” — that is the expected state, not a fault. Older firmware could unlock it under Debug data (“Allow access on local network”).',
     good: 'Live coordinates with a recent update — the sky view can pick the serving satellite from your true position.',
-    bad: '“Locked” is normal on current Mini firmware: set manual coordinates in Settings and the sky view and sun model use those instead. “Pending” means no successful location poll yet.',
+    bad: '“Locked” is normal on current Mini firmware: set manual coordinates in Settings and the sky view uses those instead. “Pending” means no successful location poll yet.',
     alertTypes: []
   }
 }
