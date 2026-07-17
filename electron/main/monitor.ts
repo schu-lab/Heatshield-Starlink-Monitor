@@ -1,6 +1,6 @@
 import { BrowserWindow, Notification } from 'electron'
 import { liveFlagsOf, unreachableSample } from '../../shared/normalization'
-import type { DishLocation, Settings } from '../../shared/types'
+import type { AlertStreak, CollectorHealth, DishLocation, Settings } from '../../shared/types'
 import { parseDishLocation } from '../../shared/location'
 import { AlertEngine } from './alerts'
 import { GRPC_PERMISSION_DENIED, GrpcCallError, StarlinkCollector } from './collector'
@@ -21,6 +21,14 @@ export class MonitorService {
   private lastLocationAttempt = 0
   private locationInFlight = false
   private lastRetentionPurge = 0
+  // Collector health counters, surfaced only in the hidden debug panel. Reset
+  // per process, not persisted: they describe this run, not history.
+  private lastSuccessAt: string | null = null
+  private lastFailureAt: string | null = null
+  private lastError: string | null = null
+  private consecutiveFailures = 0
+  private pollsOk = 0
+  private pollsFailed = 0
   private readonly collector = new StarlinkCollector()
   private readonly alerts: AlertEngine
 
@@ -63,6 +71,25 @@ export class MonitorService {
     return this.collector.getObstructionMap(this.database.getSettings())
   }
 
+  health(settings: Settings): CollectorHealth {
+    return {
+      running: this.running,
+      message: this.collectorMessage,
+      pollIntervalSeconds: settings.pollIntervalSeconds,
+      lastSuccessAt: this.lastSuccessAt,
+      lastFailureAt: this.lastFailureAt,
+      lastError: this.lastError,
+      consecutiveFailures: this.consecutiveFailures,
+      pollsOk: this.pollsOk,
+      pollsFailed: this.pollsFailed,
+      ...this.collector.descriptor()
+    }
+  }
+
+  alertStreaks(): AlertStreak[] {
+    return this.alerts.streaks()
+  }
+
   getDishLocation(): { location: DishLocation | null; error: string | null } {
     return { location: this.dishLocation, error: this.dishLocationError }
   }
@@ -78,11 +105,18 @@ export class MonitorService {
     try {
       sample = await this.collector.collect(settings)
       this.collectorMessage = `Live gRPC · ${settings.dishHost}:${settings.grpcPort}`
+      this.lastSuccessAt = new Date().toISOString()
+      this.consecutiveFailures = 0
+      this.pollsOk += 1
       void this.updateLocation(settings)
     } catch (error) {
       console.error('Starlink collection failed:', error)
       sample = unreachableSample(error, previous)
       this.collectorMessage = `Dish unreachable · ${error instanceof Error ? error.message : String(error)}`
+      this.lastFailureAt = new Date().toISOString()
+      this.lastError = error instanceof Error ? error.message : String(error)
+      this.consecutiveFailures += 1
+      this.pollsFailed += 1
       this.collector.reset()
     }
 

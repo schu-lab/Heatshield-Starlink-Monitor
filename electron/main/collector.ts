@@ -29,6 +29,15 @@ export class StarlinkCollector {
   private locationField = 'get_location'
   private pingHostField: string | null = null
 
+  // Reflection state for the debug panel: a live client only exists once
+  // discovery resolved the dish's descriptor, so it doubles as the health flag.
+  descriptor(): { reflectionOk: boolean; resolvedMethod: string | null } {
+    return {
+      reflectionOk: this.client !== null,
+      resolvedMethod: this.client ? `/SpaceX.API.Device.Device/Handle · ${this.statusField}` : null
+    }
+  }
+
   async collect(settings: Settings, now = new Date()): Promise<Sample> {
     const target = `${settings.dishHost}:${settings.grpcPort}`
     if (target !== this.target || !this.client) await this.connect(target)

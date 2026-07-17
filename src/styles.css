@@ -57,7 +57,16 @@ button, select { color: inherit; }
   border-radius: 9px;
   box-shadow: 0 0 24px rgba(64, 224, 193, .22);
 }
-.brand-name { font-weight: 760; letter-spacing: .15em; font-size: 15px; }
+.brand-name { display: flex; align-items: center; gap: 8px; font-weight: 760; letter-spacing: .15em; font-size: 15px; }
+.brand-version {
+  padding: 2px 6px;
+  color: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  font: 600 9px "Cascadia Code", monospace;
+  letter-spacing: .06em;
+}
 .brand-kicker, .eyebrow {
   color: var(--muted);
   letter-spacing: .17em;
@@ -579,6 +588,7 @@ td small { display: block; max-width: 280px; margin: 2px 0 0 11px; overflow: hid
 .debug-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
 .debug-pill { padding: 3px 8px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; font: 700 8px "Cascadia Code", monospace; letter-spacing: .08em; }
 .debug-pill.ok, .debug-pill.dev { color: var(--cyan); border-color: rgba(64, 224, 193, .35); background: rgba(64, 224, 193, .08); }
+.debug-pill.warn { color: var(--orange); border-color: rgba(255, 180, 84, .35); background: rgba(255, 180, 84, .08); }
 .debug-grid { display: flex; flex-direction: column; gap: 4px; margin-top: 11px; }
 .debug-row { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 9px; background: #070c11; border: 1px solid var(--line-soft); border-radius: 5px; }
 .debug-row-label { color: var(--muted); font-size: 8px; text-transform: uppercase; letter-spacing: .08em; }

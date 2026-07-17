@@ -112,6 +112,72 @@ export interface DebugInfo {
   memoryRssBytes: number
 }
 
+// What the local database currently holds, and what retention will take next.
+// Retention deletes silently while the collector runs, so `expiringSamples` is
+// the only place a user can see data is about to go.
+export interface DatabaseHealth {
+  fileBytes: number
+  walBytes: number
+  sampleCount: number
+  eventCount: number
+  oldestSample: string | null
+  newestSample: string | null
+  retentionDays: number
+  retentionCutoff: string
+  expiringSamples: number
+}
+
+// One alert rule's live progress toward opening, straight from the engine's
+// in-memory streak counters — otherwise invisible until an event opens.
+export interface AlertStreak {
+  type: string
+  title: string
+  count: number
+  required: number
+  open: boolean
+  since: string | null
+}
+
+export interface CollectorHealth {
+  running: boolean
+  message: string
+  pollIntervalSeconds: number
+  lastSuccessAt: string | null
+  lastFailureAt: string | null
+  lastError: string | null
+  consecutiveFailures: number
+  pollsOk: number
+  pollsFailed: number
+  // Populated once reflection has resolved the dish's service descriptor.
+  reflectionOk: boolean
+  resolvedMethod: string | null
+}
+
+// Firmware-drift early warning. normalizeTelemetry() resolves each metric by
+// regex against payload keys, so a rename shows up as a metric going null while
+// the dish is otherwise healthy — invisible everywhere else in the UI.
+export interface MetricMapping {
+  metric: string
+  resolved: boolean
+  // Absent on some hardware/firmware by design (see README known limitations),
+  // so an unresolved optional metric is not evidence of drift.
+  optional: boolean
+}
+
+export interface SchemaDrift {
+  sampleTimestamp: string | null
+  reachable: boolean
+  totalFlags: number
+  metrics: MetricMapping[]
+}
+
+export interface DebugDiagnostics {
+  database: DatabaseHealth
+  collector: CollectorHealth
+  alerts: AlertStreak[]
+  drift: SchemaDrift
+}
+
 export interface RibbonBucket {
   start: string
   end: string
@@ -271,11 +337,13 @@ export interface SkySnapshot {
 }
 
 export interface HeatshieldApi {
+  getAppVersion: () => Promise<string>
   getDashboard: (range: RangeKey) => Promise<DashboardData>
   getSettings: () => Promise<Settings>
   saveSettings: (settings: Settings) => Promise<Settings>
   getApiStatus: () => Promise<ApiStatus>
   getDebugInfo: () => Promise<DebugInfo>
+  getDebugDiagnostics: () => Promise<DebugDiagnostics>
   openDevTools: () => Promise<void>
   revealDbFile: () => Promise<void>
   exportCsv: (range: RangeKey) => Promise<{ canceled: boolean; path?: string; rows?: number }>

@@ -1,26 +1,32 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  BellRing,
   Bug,
   ClipboardCopy,
   Code2,
+  Database,
   FolderOpen,
   Gauge,
+  Radio,
   RefreshCw,
   RotateCw,
   Terminal,
+  Waypoints,
   X
 } from 'lucide-react'
-import type { ApiStatus, DashboardData, DebugInfo, StoredSample } from '../../shared/types'
-import { formatDuration } from '../lib/format'
+import type { ApiStatus, DashboardData, DebugDiagnostics, DebugInfo, StoredSample } from '../../shared/types'
+import { scrubHome, scrubIdentifiers } from '../../shared/redact'
+import { formatDateTime, formatDuration } from '../lib/format'
 
-type RawTab = 'dashboard' | 'sample' | 'debug' | 'api'
+type RawTab = 'dashboard' | 'sample' | 'debug' | 'api' | 'diagnostics'
 
 const TABS: { key: RawTab; label: string }[] = [
   { key: 'dashboard', label: 'Dashboard payload' },
   { key: 'sample', label: 'Current sample' },
   { key: 'debug', label: 'Runtime info' },
-  { key: 'api', label: 'API status' }
+  { key: 'api', label: 'API status' },
+  { key: 'diagnostics', label: 'Diagnostics' }
 ]
 
 export function DebugPanel({
@@ -34,16 +40,19 @@ export function DebugPanel({
 }): React.JSX.Element {
   const [info, setInfo] = useState<DebugInfo | null>(null)
   const [api, setApi] = useState<ApiStatus | null>(null)
+  const [diag, setDiag] = useState<DebugDiagnostics | null>(null)
   const [tab, setTab] = useState<RawTab>('dashboard')
   const [copied, setCopied] = useState('')
 
   const reload = useCallback(async () => {
-    const [nextInfo, nextApi] = await Promise.all([
+    const [nextInfo, nextApi, nextDiag] = await Promise.all([
       window.heatshield.getDebugInfo(),
-      window.heatshield.getApiStatus()
+      window.heatshield.getApiStatus(),
+      window.heatshield.getDebugDiagnostics()
     ])
     setInfo(nextInfo)
     setApi(nextApi)
+    setDiag(nextDiag)
   }, [])
 
   useEffect(() => {
@@ -79,6 +88,8 @@ export function DebugPanel({
         return stringify(info)
       case 'api':
         return stringify(api)
+      case 'diagnostics':
+        return stringify(diag)
     }
   })()
 
@@ -86,6 +97,7 @@ export function DebugPanel({
     generatedAt: new Date().toISOString(),
     debug: redactPaths(info),
     api,
+    diagnostics: diag ? { ...diag, database: { ...diag.database } } : null,
     settings: data ? redactSettings(data.settings) : null,
     collector: data
       ? { running: data.collectorRunning, message: data.collectorMessage, activeSession: data.activeSession }
@@ -157,6 +169,111 @@ export function DebugPanel({
               </div>
             ) : (
               <div className="insights-empty">Loading runtime info…</div>
+            )}
+          </section>
+
+          <section className="diag-card">
+            <div className="insights-section-header">
+              <div><h3><Database size={16} /> Database &amp; retention</h3><p>What is stored, and what the next purge deletes.</p></div>
+              {diag && (
+                <span className={`debug-pill ${diag.database.expiringSamples > 0 ? 'warn' : 'ok'}`}>
+                  {diag.database.expiringSamples > 0 ? `${diag.database.expiringSamples.toLocaleString()} EXPIRING` : 'NOTHING EXPIRING'}
+                </span>
+              )}
+            </div>
+            {diag ? (
+              <div className="debug-grid">
+                <DebugRow label="File size" value={`${formatMb(diag.database.fileBytes)} (+ ${formatMb(diag.database.walBytes)} WAL)`} />
+                <DebugRow label="Samples" value={diag.database.sampleCount.toLocaleString()} />
+                <DebugRow label="Events" value={diag.database.eventCount.toLocaleString()} />
+                <DebugRow label="Oldest sample" value={diag.database.oldestSample ? formatDateTime(diag.database.oldestSample) : '—'} />
+                <DebugRow label="Newest sample" value={diag.database.newestSample ? formatDateTime(diag.database.newestSample) : '—'} />
+                <DebugRow label="Retention" value={`${diag.database.retentionDays} days`} />
+                <DebugRow label="Purge cutoff" value={formatDateTime(diag.database.retentionCutoff)} />
+                <DebugRow label="Deleted next purge" value={`${diag.database.expiringSamples.toLocaleString()} samples`} />
+              </div>
+            ) : (
+              <div className="insights-empty">Loading database health…</div>
+            )}
+          </section>
+
+          <section className="diag-card">
+            <div className="insights-section-header">
+              <div><h3><Radio size={16} /> Collector &amp; reflection</h3><p>gRPC discovery and poll health for this run.</p></div>
+              {diag && (
+                <span className={`debug-pill ${diag.collector.reflectionOk ? 'ok' : 'warn'}`}>
+                  {diag.collector.reflectionOk ? 'REFLECTION OK' : 'NOT RESOLVED'}
+                </span>
+              )}
+            </div>
+            {diag ? (
+              <div className="debug-grid">
+                <DebugRow label="Status" value={diag.collector.message} />
+                <DebugRow label="Resolved method" value={diag.collector.resolvedMethod ?? '—'} mono />
+                <DebugRow label="Poll interval" value={`${diag.collector.pollIntervalSeconds}s`} />
+                <DebugRow label="Last success" value={diag.collector.lastSuccessAt ? formatDateTime(diag.collector.lastSuccessAt) : '—'} />
+                <DebugRow label="Last failure" value={diag.collector.lastFailureAt ? formatDateTime(diag.collector.lastFailureAt) : '—'} />
+                <DebugRow label="Consecutive failures" value={String(diag.collector.consecutiveFailures)} />
+                <DebugRow label="Polls (ok / failed)" value={`${diag.collector.pollsOk} / ${diag.collector.pollsFailed}`} />
+                {diag.collector.lastError && <DebugRow label="Last error" value={diag.collector.lastError} />}
+              </div>
+            ) : (
+              <div className="insights-empty">Loading collector health…</div>
+            )}
+          </section>
+
+          <section className="diag-card">
+            <div className="insights-section-header">
+              <div>
+                <h3><Waypoints size={16} /> Schema drift</h3>
+                <p>Metrics normalization resolved from the latest payload. Unresolved non-optional metrics mean firmware renamed a field.</p>
+              </div>
+              {diag && (
+                <span className={`debug-pill ${driftCount(diag) > 0 ? 'warn' : 'ok'}`}>
+                  {driftCount(diag) > 0 ? `${driftCount(diag)} UNMAPPED` : 'ALL MAPPED'}
+                </span>
+              )}
+            </div>
+            {diag ? (
+              <div className="debug-grid">
+                <DebugRow label="From sample" value={diag.drift.sampleTimestamp ? formatDateTime(diag.drift.sampleTimestamp) : '—'} />
+                <DebugRow label="Flags in payload" value={String(diag.drift.totalFlags)} />
+                {diag.drift.metrics.map((item) => (
+                  <DebugRow
+                    key={item.metric}
+                    label={item.metric}
+                    value={item.resolved ? 'mapped' : item.optional ? 'absent (optional)' : 'UNMAPPED'}
+                    mono
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="insights-empty">Loading schema drift…</div>
+            )}
+          </section>
+
+          <section className="diag-card">
+            <div className="insights-section-header">
+              <div><h3><BellRing size={16} /> Alert engine</h3><p>Consecutive failing samples counted toward each rule opening.</p></div>
+              {diag && <span className="debug-pill">{diag.alerts.filter((item) => item.open).length} OPEN</span>}
+            </div>
+            {diag ? (
+              <div className="debug-grid">
+                {diag.alerts.map((item) => (
+                  <DebugRow
+                    key={item.type}
+                    label={item.title}
+                    value={
+                      item.open
+                        ? `OPEN since ${item.since ? formatDateTime(item.since) : '—'}`
+                        : `${item.count} / ${item.required}`
+                    }
+                    mono
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="insights-empty">Loading alert state…</div>
             )}
           </section>
 
@@ -253,9 +370,18 @@ function redactSettings(settings: DashboardData['settings']): DashboardData['set
   }
 }
 
+// `raw` is the dish's untouched gRPC payload and `flags` is it flattened, so
+// both carry the router hardware IDs the dish reports about the user's own kit.
 function redactSample(sample: StoredSample | null): StoredSample | null {
   if (!sample) return null
-  return { ...sample, latitude: sample.latitude === null ? null : 0, longitude: sample.longitude === null ? null : 0 }
+  return {
+    ...sample,
+    latitude: sample.latitude === null ? null : 0,
+    longitude: sample.longitude === null ? null : 0,
+    raw: scrubIdentifiers(sample.raw),
+    flags: scrubIdentifiers(sample.flags),
+    thermal_flags: scrubIdentifiers(sample.thermal_flags)
+  }
 }
 
 function redactPaths(info: DebugInfo | null): DebugInfo | null {
@@ -268,13 +394,16 @@ function redactPaths(info: DebugInfo | null): DebugInfo | null {
   }
 }
 
-// C:\Users\alice\AppData\… → C:\Users\<user>\AppData\…, and the POSIX equivalents.
-function scrubHome(value: string): string {
-  return value
-    .replace(/([A-Za-z]:\\Users\\)[^\\]+/i, '$1<user>')
-    .replace(/(\/(?:home|Users)\/)[^/]+/i, '$1<user>')
-}
-
 function stringify(value: unknown): string {
   return JSON.stringify(value, null, 2)
+}
+
+function formatMb(bytes: number): string {
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+// Only non-optional metrics count as drift: power and temperature are absent on
+// plenty of firmware by design.
+function driftCount(diag: DebugDiagnostics): number {
+  return diag.drift.metrics.filter((item) => !item.resolved && !item.optional).length
 }

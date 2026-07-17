@@ -6,7 +6,7 @@ import {
   isNativeAlertType,
   titleForNativeAlertType
 } from '../../shared/alertRules'
-import type { EventRecord, Settings, StoredSample } from '../../shared/types'
+import type { AlertStreak, EventRecord, Settings, StoredSample } from '../../shared/types'
 
 export interface AlertPersistence {
   openEvents(): EventRecord[]
@@ -52,6 +52,25 @@ export class AlertEngine {
         event
       })
     }
+  }
+
+  // Read-only view of the streak counters for the debug panel. Rules with no
+  // state yet report 0, so every known rule is listed rather than only the
+  // ones that have already failed at least once.
+  streaks(): AlertStreak[] {
+    return ALERT_TYPES.map((type) => {
+      const state = this.states.get(type)
+      return {
+        type,
+        title: ALERT_RULES[type].title,
+        // Restored open events seed count at MAX_SAFE_INTEGER; report the
+        // threshold instead of a meaningless number.
+        count: state ? Math.min(state.count, ALERT_RULES[type].required) : 0,
+        required: ALERT_RULES[type].required,
+        open: Boolean(state?.event),
+        since: state?.firstTimestamp ?? null
+      }
+    })
   }
 
   process(sample: StoredSample, settings: Settings): AlertTransition[] {

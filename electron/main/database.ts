@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { dirname } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { downsampleForDashboard } from '../../shared/downsample'
 import { liveFlagsOf } from '../../shared/normalization'
@@ -8,6 +8,7 @@ import { aggregateRibbon } from '../../shared/ribbon'
 import {
   DEFAULT_SETTINGS,
   RANGE_MS,
+  type DatabaseHealth,
   type EventRecord,
   type RangeKey,
   type RibbonBucket,
@@ -403,6 +404,38 @@ export class HeatshieldDatabase {
     return sanitized
   }
 
+  // Mirrors purgeExpiredSamples' cutoff and its keep-referenced-samples rule so
+  // the debug panel predicts the same rows the next purge will actually delete.
+  health(retentionDays: number, now = Date.now()): DatabaseHealth {
+    const cutoff = new Date(now - retentionDays * 86_400_000).toISOString()
+    const span = this.db.prepare('SELECT MIN(timestamp) AS oldest, MAX(timestamp) AS newest FROM samples').get() as {
+      oldest: string | null
+      newest: string | null
+    }
+    const expiring = this.db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM samples
+         WHERE timestamp < ?
+           AND id NOT IN (
+             SELECT opened_sample_id FROM events
+             UNION
+             SELECT closed_sample_id FROM events WHERE closed_sample_id IS NOT NULL
+           )`
+      )
+      .get(cutoff) as { count: number }
+    return {
+      fileBytes: sizeOf(this.path),
+      walBytes: sizeOf(`${this.path}-wal`),
+      sampleCount: (this.db.prepare('SELECT COUNT(*) AS count FROM samples').get() as { count: number }).count,
+      eventCount: (this.db.prepare('SELECT COUNT(*) AS count FROM events').get() as { count: number }).count,
+      oldestSample: span.oldest,
+      newestSample: span.newest,
+      retentionDays,
+      retentionCutoff: cutoff,
+      expiringSamples: expiring.count
+    }
+  }
+
   purgeExpiredSamples(retentionDays: number, now = Date.now()): number {
     const cutoff = new Date(now - retentionDays * 86_400_000).toISOString()
     const purge = this.db.transaction((limit: string) => {
@@ -615,5 +648,15 @@ function coordinateOrNull(value: unknown, limit: number): number | null {
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback
+}
+
+// The -wal file is absent until the first write, so a missing file is 0 bytes
+// rather than an error.
+function sizeOf(path: string): number {
+  try {
+    return statSync(path).size
+  } catch {
+    return 0
+  }
 }
 

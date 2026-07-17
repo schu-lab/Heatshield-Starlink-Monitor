@@ -10,11 +10,13 @@ import type {
 } from '../../shared/types'
 
 const api: HeatshieldApi = {
+  getAppVersion: () => ipcRenderer.invoke('app:version'),
   getDashboard: (range: RangeKey) => ipcRenderer.invoke('dashboard:get', range),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings: Settings) => ipcRenderer.invoke('settings:save', settings),
   getApiStatus: () => ipcRenderer.invoke('api:status'),
   getDebugInfo: () => ipcRenderer.invoke('debug:info'),
+  getDebugDiagnostics: () => ipcRenderer.invoke('debug:diagnostics'),
   openDevTools: () => ipcRenderer.invoke('debug:open-devtools'),
   revealDbFile: () => ipcRenderer.invoke('debug:reveal-db'),
   exportCsv: (range: RangeKey) => ipcRenderer.invoke('csv:export', range),

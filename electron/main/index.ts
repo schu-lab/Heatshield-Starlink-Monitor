@@ -11,10 +11,12 @@ import {
   RANGE_MS,
   type ApiStatus,
   type DashboardData,
+  type DebugDiagnostics,
   type DebugInfo,
   type RangeKey,
   type Settings,
   type SkySnapshot,
+  type StoredSample,
   type ViewerRangeKey
 } from '../../shared/types'
 import { validateHost, parsePingOutput } from '../../shared/diagnostics'
@@ -124,6 +126,40 @@ function buildDashboardPayload(range: RangeKey): DashboardData {
     activeSession: database.activeSession(),
     health,
     rangeEvents: database.eventsForRange(since, new Date().toISOString())
+  }
+}
+
+// Metrics normalizeTelemetry() resolves by regex, paired with whether the dish
+// is expected to expose them at all. Power and temperature are absent on plenty
+// of firmware, so they never count as drift.
+const DRIFT_METRICS: Array<{ key: keyof StoredSample; metric: string; optional: boolean }> = [
+  { key: 'uptime_seconds', metric: 'uptime_seconds', optional: false },
+  { key: 'down_mbps', metric: 'down_mbps', optional: false },
+  { key: 'up_mbps', metric: 'up_mbps', optional: false },
+  { key: 'latency_ms', metric: 'latency_ms', optional: false },
+  { key: 'drop_rate', metric: 'drop_rate', optional: false },
+  { key: 'obstruction_pct', metric: 'obstruction_pct', optional: false },
+  { key: 'power_watts', metric: 'power_watts', optional: true },
+  { key: 'temperature_celsius', metric: 'temperature_celsius', optional: true }
+]
+
+function buildDebugDiagnostics(): DebugDiagnostics {
+  const settings = database.getSettings()
+  const current = database.latestSample()
+  return {
+    database: database.health(settings.retentionDays),
+    collector: monitor.health(settings),
+    alerts: monitor.alertStreaks(),
+    drift: {
+      sampleTimestamp: current?.timestamp ?? null,
+      reachable: current?.reachable ?? false,
+      totalFlags: current ? Object.keys(current.flags ?? {}).length : 0,
+      metrics: DRIFT_METRICS.map(({ key, metric, optional }) => ({
+        metric,
+        resolved: current ? current[key] !== null && current[key] !== undefined : false,
+        optional
+      }))
+    }
   }
 }
 
@@ -246,7 +282,9 @@ function registerIpc(): void {
   })
   ipcMain.handle('app:show-main', () => showMainWindow())
   ipcMain.handle('api:status', (): ApiStatus => apiStatus())
+  ipcMain.handle('app:version', () => app.getVersion())
   ipcMain.handle('debug:info', (): DebugInfo => buildDebugInfo())
+  ipcMain.handle('debug:diagnostics', (): DebugDiagnostics => buildDebugDiagnostics())
   ipcMain.handle('debug:open-devtools', () => {
     const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : BrowserWindow.getFocusedWindow()
     window?.webContents.openDevTools({ mode: 'detach' })

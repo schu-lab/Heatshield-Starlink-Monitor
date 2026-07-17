@@ -45,6 +45,7 @@ export default function App(): React.JSX.Element {
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [debugOpen, setDebugOpen] = useState(false)
+  const [appVersion, setAppVersion] = useState('')
   const [toast, setToast] = useState('')
   const loadSequence = useRef(0)
 
@@ -79,6 +80,10 @@ export default function App(): React.JSX.Element {
     const timer = setTimeout(() => setToast(''), 4000)
     return () => clearTimeout(timer)
   }, [toast])
+
+  useEffect(() => {
+    void window.heatshield.getAppVersion().then(setAppVersion)
+  }, [])
 
   // Hidden debug console: Ctrl+Shift+D reveals power-user internals.
   useEffect(() => {
@@ -172,7 +177,10 @@ export default function App(): React.JSX.Element {
         <div className="brand">
           <span className="brand-mark"><ShieldCheck size={20} /></span>
           <div>
-            <div className="brand-name">HEATSHIELD</div>
+            <div className="brand-name">
+              HEATSHIELD
+              {appVersion && <span className="brand-version">v{appVersion}</span>}
+            </div>
             <div className="brand-kicker">STARLINK MINI OBSERVATORY</div>
           </div>
         </div>
