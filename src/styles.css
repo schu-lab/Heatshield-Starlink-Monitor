@@ -332,6 +332,20 @@ button, select { color: inherit; }
 .threshold-label { fill: var(--red); font: 7px "Cascadia Code", monospace; }
 .empty-overlay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: 10px; }
 
+.downtime-panel { margin-top: 11px; padding-bottom: 13px; }
+.downtime-headline { padding: 5px 8px; color: var(--red); border: 1px solid rgba(255,92,112,.22); border-radius: 5px; background: rgba(255,92,112,.07); font: 600 9px "Cascadia Code", monospace; }
+.downtime-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 0 15px; }
+.downtime-stat { padding: 9px 11px; border: 1px solid var(--line-soft); border-radius: 7px; background: rgba(255,255,255,.012); }
+.downtime-stat small { display: block; color: var(--muted); font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; }
+.downtime-stat strong { display: block; margin-top: 3px; font: 600 14px "Cascadia Code", monospace; font-variant-numeric: tabular-nums; }
+.downtime-stat span { display: block; margin-top: 2px; color: var(--faint); font-size: 8px; }
+.downtime-stat.thermal strong { color: var(--red); }
+.downtime-stat.other strong { color: var(--blue); }
+.downtime-stat.throttle strong { color: var(--orange); }
+.downtime-bar { height: 6px; margin: 10px 15px 0; border-radius: 3px; background: rgba(94,168,255,.28); overflow: hidden; }
+.downtime-bar i { display: block; height: 100%; background: linear-gradient(90deg, #d46335, var(--red)); }
+.downtime-empty { margin: 0; padding: 2px 15px 0; color: var(--faint); font-size: 10px; }
+
 .ribbon-panel { margin-top: 11px; padding-bottom: 12px; }
 .ribbon-summary { padding: 5px 8px; color: var(--orange); border: 1px solid rgba(255,180,84,.22); border-radius: 5px; background: rgba(255,180,84,.07); font: 600 9px "Cascadia Code", monospace; }
 .ribbon-scale { display: grid; height: 18px; margin: 0 15px; color: var(--faint); font: 7px "Cascadia Code", monospace; }

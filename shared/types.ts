@@ -1,3 +1,4 @@
+import type { DowntimeSummary } from './downtime'
 import type { HealthScoreBreakdown } from './score'
 
 export type RangeKey = '6h' | '24h' | '3d' | '7d'
@@ -286,6 +287,9 @@ export interface DashboardData {
   // Alert events overlapping the selected range (unlike `events`, which is
   // the most recent N regardless of range) — used for chart event flags.
   rangeEvents: EventRecord[]
+  // Offline/throttled time in the selected range attributed by cause
+  // (shared/downtime.ts, computed over rangeEvents).
+  downtime: DowntimeSummary
 }
 
 export interface SamplePage {

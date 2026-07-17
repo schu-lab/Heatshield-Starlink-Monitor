@@ -1,3 +1,4 @@
+import { summarizeDowntime, type DowntimeSummary } from './downtime'
 import { computeHealthScore, eventOverlapsRange } from './score'
 import type { EventRecord, Settings, StoredSample } from './types'
 
@@ -55,6 +56,7 @@ export interface HealthReportData {
   current: StoredSample | null
   stats: HealthReportStats
   findings: HealthReportFinding[]
+  downtime: DowntimeSummary
 }
 
 export function buildHealthReportData({
@@ -98,7 +100,8 @@ export function buildHealthReportData({
     settings,
     current,
     stats,
-    findings
+    findings,
+    downtime: summarizeDowntime(events, rangeStartMs, rangeEndMs)
   }
 }
 
@@ -205,6 +208,21 @@ export function renderHealthReportHtml(report: HealthReportData): string {
           }
         </tbody>
       </table>
+    </section>
+
+    <section class="section">
+      <h2>Downtime attribution</h2>
+      <div class="metric-grid">
+        ${metricCard('Offline total', formatDuration(report.downtime.offlineSeconds), `${report.downtime.outageCount} outage${report.downtime.outageCount === 1 ? '' : 's'} · longest ${formatDuration(report.downtime.longestOutageSeconds)}`)}
+        ${metricCard('Offline · thermal', formatDuration(report.downtime.thermalOfflineSeconds), offlineShare(report.downtime.thermalOfflineSeconds, report.downtime.offlineSeconds))}
+        ${metricCard('Offline · other causes', formatDuration(report.downtime.otherOfflineSeconds), offlineShare(report.downtime.otherOfflineSeconds, report.downtime.offlineSeconds))}
+        ${metricCard('Throttled by heat', formatDuration(report.downtime.throttledSeconds), 'Performance reduced, link still up')}
+      </div>
+      <div class="note">
+        Offline time is the merged span of thermal shutdown and dish-unreachable events. An outage chain counts as
+        thermal when any part of it was a confirmed thermal shutdown; throttled time excludes offline overlap.
+        ${report.downtime.worstDay ? `Worst day: ${escapeHtml(report.downtime.worstDay.day)} (${formatDuration(report.downtime.worstDay.offlineSeconds)} offline).` : ''}
+      </div>
     </section>
 
     <section class="section">
@@ -393,6 +411,11 @@ function executiveSummary(report: HealthReportData): string {
     return 'The Starlink link is usable but showed degraded conditions in the report window. Review findings and telemetry thresholds.'
   }
   return 'No open critical or high-risk health findings were observed in the selected report window.'
+}
+
+function offlineShare(seconds: number, totalSeconds: number): string {
+  if (totalSeconds <= 0) return 'No offline time in this window'
+  return `${Math.round((seconds / totalSeconds) * 100)}% of offline time`
 }
 
 function metaCard(label: string, value: string): string {

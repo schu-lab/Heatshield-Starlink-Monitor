@@ -17,6 +17,7 @@ import {
   Terminal
 } from 'lucide-react'
 import type { DashboardData, RangeKey, Settings, StoredSample } from '../shared/types'
+import { DowntimePanel } from './components/DowntimePanel'
 import { EventsTable } from './components/EventsTable'
 import { MetricChart } from './components/MetricChart'
 import { RawFlags } from './components/RawFlags'
@@ -312,6 +313,8 @@ export default function App(): React.JSX.Element {
               yAxis={{ minMax: 50, tickStep: 10 }}
             />
           </section>
+
+          {data && <DowntimePanel downtime={data.downtime} range={range} />}
 
           <ThermalRibbon buckets={data?.ribbon ?? []} range={range} />
 

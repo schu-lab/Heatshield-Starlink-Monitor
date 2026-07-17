@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { samplesToCsv } from '../../shared/csv'
+import { summarizeDowntime } from '../../shared/downtime'
 import { parseObstructionMap } from '../../shared/insights'
 import { buildHealthReportData, renderHealthReportHtml } from '../../shared/report'
 import { computeLiveHealthScore } from '../../shared/score'
@@ -110,7 +111,9 @@ function buildDashboardPayload(range: RangeKey): DashboardData {
   // Live health: what is affecting the link right now (current sample +
   // open alerts). Windowed scoring stays in the PDF report.
   const health = computeLiveHealthScore({ current, settings, openEvents: database.openEvents() })
-  const since = new Date(Date.now() - RANGE_MS[range]).toISOString()
+  const nowMs = Date.now()
+  const since = new Date(nowMs - RANGE_MS[range]).toISOString()
+  const rangeEvents = database.eventsForRange(since, new Date(nowMs).toISOString())
   return {
     current,
     samples: slice.samples,
@@ -125,7 +128,8 @@ function buildDashboardPayload(range: RangeKey): DashboardData {
     speedTests: database.speedTestsSince(since),
     activeSession: database.activeSession(),
     health,
-    rangeEvents: database.eventsForRange(since, new Date().toISOString())
+    rangeEvents,
+    downtime: summarizeDowntime(rangeEvents, nowMs - RANGE_MS[range], nowMs)
   }
 }
 
