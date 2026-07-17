@@ -4,11 +4,11 @@
 
 **A read-only, local-first desktop monitor for Starlink Mini.**
 
-Polls your dish on the LAN every five seconds, records every sample to SQLite forever,
-opens and closes alert events automatically, and surfaces recurring heat behavior in a
-daily-aligned thermal ribbon.
+Polls your dish on the LAN every five seconds, records every sample to a local SQLite
+database, opens and closes alert events automatically, and surfaces recurring heat
+behavior in a daily-aligned thermal ribbon.
 
-![Heatshield dashboard](docs/images/dashboard.png)
+![The Heatshield dashboard during a real thermal shutdown: health score 0, throttle and shutdown markers across every chart, and the thermal ribbon turning orange then red](docs/images/dashboard.png)
 
 </div>
 
@@ -17,6 +17,7 @@ daily-aligned thermal ribbon.
 ## Contents
 
 - [What it does](#what-it-does)
+- [What an overheat looks like](#what-an-overheat-looks-like)
 - [Screenshots](#screenshots)
 - [Quick start](#quick-start)
 - [Building a release](#building-a-release)
@@ -36,21 +37,41 @@ daily-aligned thermal ribbon.
 - **Live telemetry console** — health cards, plus throughput, latency, drop, and power charts, refreshed every 5 seconds.
 - **Thermal ribbon** — aligns multi-day data by hour so a recurring afternoon throttle pattern stands out at a glance.
 - **Insights view** — a live 123×123 SNR obstruction sky map, dish hardware and firmware, alignment, GPS readiness (not location), connected routers, obstruction statistics, and the dish's own outage log.
-- **Forever history** — every sample is written to a local SQLite database and retained indefinitely.
+- **Local history** — every sample is written to a local SQLite database and kept for 30 days by default (configurable up to 10 years).
 - **Automatic alerts** — unreachable dish, thermal throttle/shutdown, high latency, high drop rate, obstruction, and non-connected states.
 - **Local export** — CSV of any time range, or a formatted PDF health report generated entirely on your machine.
 
 Heatshield is **read-only**: it never reboots, stows, or reconfigures the dish, and never talks to any Starlink cloud or account service. It also never inserts synthetic data — charts and history contain only samples collected from your dish.
 
+## What an overheat looks like
+
+When a Starlink Mini overheats, the official app tells you almost nothing: the dish is **Offline**, labelled *Overheated*, and that is the whole story. A thermal camera pointed at the same dish shows why — the panel face is sitting at **58.2 °C** in direct sun.
+
+| The Starlink app's version | The same dish, thermal camera |
+| --- | --- |
+| ![Starlink app showing the Mini offline and overheated](docs/images/Starlink-Mini-Overheat-Status.jpg) | ![Thermal camera image of an overheating Starlink Mini](docs/images/Thermal-Starlink-Mini.jpg) |
+
+Neither view tells you *when* it started, how long it lasted, whether it had happened before, or what the link was doing on the way down. That is the gap Heatshield fills.
+
+The screenshots below are that same event, recorded on **6 July 2026** and read back out of the local SQLite database. Heatshield opened six `thermal_throttle` events and three `thermal_shutdown` events, and every chart carries a marker at each one — **orange for throttling, red for shutdown**:
+
+![Throughput, latency, drop rate and power draw during a real thermal shutdown, annotated with throttle and shutdown markers](docs/images/overheat-markers.png)
+
+Read left to right, that is the whole failure: throttle markers appear first while throughput is still limping along, then the shutdown markers land, downlink collapses to **0 Mbps**, and drop rate pins at **100%** until the dish cools off and recovers on its own.
+
 ## Screenshots
 
 | Thermal ribbon | Insights & sky map |
 | --- | --- |
-| ![Thermal ribbon](docs/images/thermal-ribbon.png) | ![Insights sky map](docs/images/insights-skymap.png) |
+| ![Thermal ribbon aligning three days by hour, with the 6 July throttle and shutdown buckets standing out](docs/images/thermal-ribbon.png) | ![Insights view with the live SNR obstruction sky map, dish hardware, alignment and GPS readiness](docs/images/insights-skymap.png) |
+
+The ribbon is the view that earns its keep over time: rows are aligned by hour, so a heat problem that recurs every afternoon lines up into a vertical stripe instead of hiding in a week of scrolling.
 
 | Telemetry viewer | PDF health report |
 | --- | --- |
-| ![Telemetry viewer](docs/images/telemetry-viewer.png) | ![PDF report](docs/images/pdf-report.png) |
+| ![Telemetry viewer with a thermal shutdown sample expanded to show its flags and raw gRPC payload](docs/images/telemetry-viewer.png) | ![Exported health report scoring the window 24 out of 100 with critical thermal findings](docs/images/pdf-report.png) |
+
+Selecting any sample reveals its normalized flags and the untouched gRPC payload it came from, and the exported report turns the same window into findings with real start times and durations.
 
 > Screenshots not showing? They live in [`docs/images/`](docs/images/) — see that folder's README for the capture guide.
 
@@ -89,6 +110,7 @@ Open **Settings** in the app to change any of the collector defaults:
 | Host | `192.168.100.1` | The dish's LAN address. |
 | gRPC port | `9200` | Local Starlink gRPC endpoint. |
 | Poll interval | `5s` | How often status/history are sampled and written. |
+| Retention | `30 days` | Samples, closed events, and speed tests older than this are deleted while the collector runs. Range 1–3650. |
 
 The collector reconnects automatically and never performs reboot, stow, GPS, account, or cloud operations. Alert thresholds (latency, drop rate, obstruction, etc.) are also configurable in Settings.
 
@@ -127,7 +149,11 @@ The database is `heatshield.db` inside Electron's per-user app-data directory. I
 | macOS | `~/Library/Application Support/heatshield/heatshield.db` |
 | Linux | `~/.config/heatshield/heatshield.db` |
 
-WAL mode protects continuous writes, and samples are retained indefinitely. Your GPS location is **not** stored as location data — see [Known limitations](#known-limitations).
+WAL mode protects continuous writes.
+
+**Retention.** While the collector runs, Heatshield periodically deletes samples, closed events, and speed tests older than the retention window — **30 days by default**. Samples still referenced by an open alert are kept regardless. Raise **Retention (days)** in Settings (up to 3650) before old data matters to you, or copy `heatshield.db` elsewhere to keep a permanent record.
+
+Your GPS location is **not** stored as location data — see [Known limitations](#known-limitations).
 
 ## Troubleshooting
 
@@ -169,4 +195,4 @@ npm run test:db     # database suite under Electron's Node runtime
 
 The gRPC field mapping and alert names were informed by [sparky8512/starlink-grpc-tools](https://github.com/sparky8512/starlink-grpc-tools).
 
-Licensed under the [MIT License](package.json).
+Licensed under the [MIT License](LICENSE).
