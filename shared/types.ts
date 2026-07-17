@@ -76,6 +76,9 @@ export interface Settings {
   obstructionThresholdPct: number
   retentionDays: number
   notifyOnClose: boolean
+  // Register Heatshield as a login item (Windows/macOS) that starts minimized
+  // to the tray, so collection doesn't depend on remembering to open the app.
+  launchOnLogin: boolean
   // Fallback observer position for the satellite sky view while dish GPS is
   // permission-locked; null means "not set".
   manualLatitude: number | null
@@ -396,6 +399,7 @@ export const DEFAULT_SETTINGS: Settings = {
   obstructionThresholdPct: 1,
   retentionDays: 30,
   notifyOnClose: false,
+  launchOnLogin: false,
   manualLatitude: null,
   manualLongitude: null,
   apiEnabled: false,

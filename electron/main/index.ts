@@ -257,6 +257,7 @@ function registerIpc(): void {
     const saved = database.saveSettings(settings)
     if (wasRunning && collectorSettingsChanged(previous, saved)) monitor.restart()
     if (apiSettingsChanged(previous, saved)) await syncApiServer()
+    if (previous.launchOnLogin !== saved.launchOnLogin) syncLoginItem(saved)
     return saved
   })
   ipcMain.handle('monitor:set-running', (_event, running: boolean) => {
@@ -367,6 +368,24 @@ function apiSettingsChanged(previous: Settings, next: Settings): boolean {
     previous.apiPort !== next.apiPort ||
     previous.apiToken !== next.apiToken
   )
+}
+
+// Login-item registration is Windows/macOS only, and only meaningful for the
+// packaged app — in dev it would register the bare Electron binary. Re-synced
+// on every launch so a moved or renamed install self-heals.
+function syncLoginItem(settings: Settings): void {
+  if (!app.isPackaged || process.platform === 'linux') return
+  app.setLoginItemSettings({
+    openAtLogin: settings.launchOnLogin,
+    // macOS hides via the login-item flag; Windows via our own CLI argument.
+    openAsHidden: true,
+    args: ['--hidden']
+  })
+}
+
+function wasLaunchedHidden(): boolean {
+  if (process.argv.includes('--hidden')) return true
+  return process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAsHidden === true
 }
 
 // The read-only source handed to the HTTP server. Settings carried in the
@@ -490,10 +509,13 @@ if (!app.requestSingleInstanceLock()) {
     tray = new TrayController(database, monitor, showMainWindow)
     apiServer = new ApiServer(apiSource)
     registerIpc()
-    createWindow()
+    // A login-item launch starts in the tray only; the collector runs either
+    // way, and the window appears on demand from the tray or a second launch.
+    if (!wasLaunchedHidden()) createWindow()
     tray.init()
     monitor.start()
     void syncApiServer()
+    syncLoginItem(database.getSettings())
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

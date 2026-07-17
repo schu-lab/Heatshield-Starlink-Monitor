@@ -57,6 +57,13 @@ export function SettingsPanel({
           <input type="checkbox" checked={form.notifyOnClose} onChange={(event) => set('notifyOnClose', event.target.checked)} />
         </label>
         <label className="toggle-field compact">
+          <span>
+            <strong>Launch at login, minimized to tray</strong>
+            <small>Keeps collection running without remembering to open the app · Windows and macOS, packaged builds only</small>
+          </span>
+          <input type="checkbox" checked={form.launchOnLogin} onChange={(event) => set('launchOnLogin', event.target.checked)} />
+        </label>
+        <label className="toggle-field compact">
           <span><strong>Local HTTP API</strong><small>Read-only telemetry on 127.0.0.1 for scripts and dashboards (Grafana, Home Assistant)</small></span>
           <input type="checkbox" checked={form.apiEnabled} onChange={(event) => set('apiEnabled', event.target.checked)} />
         </label>

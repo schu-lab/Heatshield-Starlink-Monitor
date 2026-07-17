@@ -631,6 +631,7 @@ function sanitizeSettings(input: Partial<Settings>): Settings {
     ),
     retentionDays: clampNumber(input.retentionDays, 1, 3650, DEFAULT_SETTINGS.retentionDays),
     notifyOnClose: Boolean(input.notifyOnClose),
+    launchOnLogin: Boolean(input.launchOnLogin),
     manualLatitude: coordinateOrNull(input.manualLatitude, 90),
     manualLongitude: coordinateOrNull(input.manualLongitude, 180),
     apiEnabled: Boolean(input.apiEnabled),

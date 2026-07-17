@@ -48,7 +48,7 @@ export function ThermalRibbon({ buckets, range }: { buckets: RibbonBucket[]; ran
         <span><i className="thermal-1" />Warning</span>
         <span><i className="thermal-2" />Throttle</span>
         <span><i className="thermal-3" />Shutdown / lost context</span>
-        <span><i className="thermal--1" />No sample</span>
+        <span><i className="thermal--1" />Not collecting</span>
         <span className="legend-help"><Info size={13} /> Hover a cell for bucket detail</span>
       </div>
     </section>
@@ -56,10 +56,18 @@ export function ThermalRibbon({ buckets, range }: { buckets: RibbonBucket[]; ran
 }
 
 function tooltip(bucket: RibbonBucket): string {
-  const state = bucket.thermalState < 0 ? 'No sample' : LABELS[bucket.thermalState]
+  // Unreachable polls still write samples, so an empty bucket means Heatshield
+  // itself wasn't collecting — not that the dish was down.
+  if (bucket.thermalState < 0) {
+    return [
+      `${formatDateTime(bucket.start)} – ${formatDateTime(bucket.end)}`,
+      'Not collecting: Heatshield was closed, collection was paused,',
+      'or the poll interval is longer than this bucket.'
+    ].join('\n')
+  }
   return [
     `${formatDateTime(bucket.start)} – ${formatDateTime(bucket.end)}`,
-    `Worst state: ${state}`,
+    `Worst state: ${LABELS[bucket.thermalState]}`,
     `Samples: ${bucket.sampleCount}`,
     `Max latency: ${formatNumber(bucket.maxLatency, 0, ' ms')}`,
     `Max drop: ${formatNumber(bucket.maxDropRate, 2, '%')}`,
