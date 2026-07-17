@@ -192,7 +192,7 @@ export function computeSunExposure({
     return {
       observer: null,
       error:
-        'No observer position. Enable dish GPS (Starlink app → Advanced → Debug data → "Allow access on local network") or set manual coordinates in Settings.',
+        'No observer position. Set manual coordinates in Settings to enable solar predictions — newer Starlink firmware no longer exposes dish GPS on many Mini units.',
       sunUpNow: false,
       sunElevationDeg: null,
       sunAzimuthDeg: null,

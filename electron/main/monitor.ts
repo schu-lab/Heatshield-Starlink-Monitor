@@ -8,8 +8,11 @@ import { HeatshieldDatabase } from './database'
 
 const LOCATION_POLL_MS = 5 * 60_000
 const RETENTION_PURGE_MS = 60 * 60_000
+// Newer Starlink firmware has removed the local-GPS permission toggle on many
+// Mini units, so PermissionDenied is the normal steady state — steer users to
+// manual coordinates rather than a menu that may no longer exist.
 const LOCATION_LOCKED_HINT =
-  'Dish GPS is locked. In the Starlink app enable Settings → Advanced → Debug data → "Allow access on local network".'
+  'Dish GPS is permission-locked. Set manual coordinates in Settings — newer Starlink firmware no longer offers the unlock toggle (older versions: Settings → Advanced → Debug data → "Allow access on local network").'
 
 export class MonitorService {
   private timer: NodeJS.Timeout | null = null

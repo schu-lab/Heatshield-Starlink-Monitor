@@ -46,7 +46,7 @@ export class SkyService {
         servingNoradId: null,
         observer: null,
         error:
-          'No observer position. Enable dish GPS (Starlink app → Advanced → Debug data → "Allow access on local network") or set manual coordinates in Settings.'
+          'No observer position. Set manual coordinates in Settings — newer Starlink firmware no longer exposes dish GPS on many Mini units.'
       }
     }
     const sky = computeSky(this.satellites, observer, now)

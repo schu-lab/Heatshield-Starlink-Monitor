@@ -90,8 +90,9 @@ export function SettingsPanel({
         <div className="settings-note">
           Dish host, port, or polling changes restart the read-only collector. Heatshield only issues read-only
           queries (status, history, obstruction map, location) and never sends reboot, stow, or account commands.
-          Dish GPS requires enabling “Allow access on local network” in the Starlink app (Advanced → Debug data).
-          Manual coordinates feed the satellite sky view while dish GPS is locked; live GPS overrides them.
+          Newer Starlink firmware no longer exposes dish GPS on many Mini units, so manual coordinates are the
+          normal way to position the satellite sky view and the sun &amp; heat risk model. If your dish does answer
+          location requests, the live fix overrides them automatically.
         </div>
         <div className="settings-actions">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>

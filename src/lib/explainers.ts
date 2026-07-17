@@ -136,9 +136,9 @@ export const METRIC_EXPLAINERS: Record<MetricId, MetricExplainer> = {
     what: 'The dish’s own GPS fix — latitude, longitude, and altitude. It feeds the satellite sky view’s observer position and per-sample route logging.',
     sourceField: 'get_location',
     sourceNote:
-      'A separate gRPC request, polled every 5 minutes (not every sample). The dish only answers it when “Allow access on local network” is enabled in the Starlink app under Settings → Advanced → Debug data; otherwise it returns PermissionDenied and Heatshield shows “Locked”.',
+      'A separate gRPC request, polled every 5 minutes (not every sample). Newer Starlink firmware has removed the local-GPS permission on many Mini units, so this request returns PermissionDenied and Heatshield shows “Locked” — that is the expected state, not a fault. Older firmware could unlock it under Debug data (“Allow access on local network”).',
     good: 'Live coordinates with a recent update — the sky view can pick the serving satellite from your true position.',
-    bad: '“Locked” means the permission above is off; the sky view then falls back to the manual coordinates in Settings. “Pending” means no successful location poll yet.',
+    bad: '“Locked” is normal on current Mini firmware: set manual coordinates in Settings and the sky view and sun model use those instead. “Pending” means no successful location poll yet.',
     alertTypes: []
   }
 }
