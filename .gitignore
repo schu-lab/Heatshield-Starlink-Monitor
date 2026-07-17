@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build output / packaged app
+out/
+dist/
+release/
+release-*/
+coverage/
+*.tsbuildinfo
+
+# Scratch / temp
+tmp/
+
+# Local databases (telemetry, GPS, TLE cache live in userData, but guard anyway)
+*.db
+*.db-shm
+*.db-wal
+
+# Logs
+*.log
+logs/
+
+# Recordings & screen captures (icon assets in resources/ stay tracked)
+recordings/
+screenshots/
+*.mp4
+*.webm
+*.mov
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.local

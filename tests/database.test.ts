@@ -1,0 +1,216 @@
+import Database from 'better-sqlite3'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { HeatshieldDatabase } from '../electron/main/database'
+import type { Sample } from '../shared/types'
+
+// better-sqlite3 is compiled for Electron's Node ABI (postinstall runs
+// electron-builder install-app-deps), so it may not load under the system
+// Node that vitest uses. Run these tests with:
+//   ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run
+// (npm run test:db) — under plain `npm test` they skip.
+const sqliteAvailable = (() => {
+  try {
+    new Database(':memory:').close()
+    return true
+  } catch {
+    return false
+  }
+})()
+
+if (!sqliteAvailable) {
+  console.warn('Skipping HeatshieldDatabase tests: better-sqlite3 is built for a different Node ABI (use npm run test:db).')
+}
+
+const HISTORY_TRIM_MARKER = '(ring buffers trimmed before storage)'
+
+function makeSample(timestamp: string, raw: unknown = { status: { ok: true } }): Sample {
+  return {
+    timestamp,
+    reachable: true,
+    dish_state: 'CONNECTED',
+    uptime_seconds: 100,
+    down_mbps: 50,
+    up_mbps: 10,
+    latency_ms: 30,
+    drop_rate: 0,
+    obstruction_pct: 0,
+    power_watts: 25,
+    temperature_celsius: null,
+    thermal_state: 0,
+    thermal_flags: {},
+    flags: {},
+    raw
+  }
+}
+
+describe.runIf(sqliteAvailable)('HeatshieldDatabase', () => {
+  let dir: string
+  let database: HeatshieldDatabase | null = null
+
+  const open = (): HeatshieldDatabase => {
+    dir = mkdtempSync(join(tmpdir(), 'heatshield-test-'))
+    database = new HeatshieldDatabase(join(dir, 'test.db'))
+    return database
+  }
+
+  afterEach(() => {
+    database?.close()
+    database = null
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('trims history ring buffers before storing a sample', () => {
+    const db = open()
+    db.insertSample(
+      makeSample(new Date().toISOString(), {
+        status: { dishGetStatus: { state: 'CONNECTED' } },
+        history: { popPingLatencyMs: Array.from({ length: 900 }, () => 30) }
+      })
+    )
+    const stored = db.latestSample()
+    expect((stored?.raw as { history?: unknown }).history).toBe(HISTORY_TRIM_MARKER)
+    expect((stored?.raw as { status?: unknown }).status).toEqual({ dishGetStatus: { state: 'CONNECTED' } })
+  })
+
+  it('stores compressed envelopes with live flags only', () => {
+    const db = open()
+    const sample = makeSample(new Date().toISOString())
+    sample.flags = {
+      'status.dishGetStatus.alerts.roaming': true,
+      'history.dishGetHistory.outages[3].cause': 'NO_SCHEDULE'
+    }
+    db.insertSample(sample)
+    const stored = db.latestSample()
+    expect(stored?.flags).toEqual({ 'status.dishGetStatus.alerts.roaming': true })
+    const raw = new Database(db.path, { readonly: true })
+    const row = raw.prepare('SELECT raw_json, LENGTH(raw_gz) gz FROM samples LIMIT 1').get() as {
+      raw_json: string
+      gz: number
+    }
+    raw.close()
+    expect(row.raw_json).toBe('{}')
+    expect(row.gz).toBeGreaterThan(0)
+  })
+
+  it('trims pre-existing fat rows once on startup', () => {
+    const db = open()
+    const path = db.path
+    db.insertSample(makeSample(new Date().toISOString()))
+    db.close()
+    database = null
+
+    // Rewrite the stored row into the legacy fat shape (plain JSON, no gzip
+    // column) and clear both markers, simulating a database created before
+    // trimming and compression existed.
+    const rawDb = new Database(path)
+    rawDb
+      .prepare('UPDATE samples SET raw_gz = NULL, raw_json = ?')
+      .run(
+        JSON.stringify({
+          payload: { status: { ok: true }, history: { popPingLatencyMs: [1, 2, 3] } },
+          flags: {
+            'status.dishGetStatus.alerts.thermalThrottle': false,
+            'history.dishGetHistory.outages[0].cause': 'THERMAL_SHUTDOWN'
+          },
+          temperature_celsius: null
+        })
+      )
+    rawDb.prepare("DELETE FROM settings WHERE key IN ('migrationHistoryTrimmed', 'migrationRawCompressed')").run()
+    rawDb.close()
+
+    database = new HeatshieldDatabase(path)
+    const stored = database.latestSample()
+    expect((stored?.raw as { history?: unknown }).history).toBe(HISTORY_TRIM_MARKER)
+    // The compression migration gzipped the row and kept only live flags.
+    const compressed = new Database(path, { readonly: true })
+    const row = compressed.prepare('SELECT raw_json, raw_gz FROM samples LIMIT 1').get() as {
+      raw_json: string
+      raw_gz: Buffer | null
+    }
+    compressed.close()
+    expect(row.raw_json).toBe('{}')
+    expect(row.raw_gz).not.toBeNull()
+    expect(stored?.flags).toEqual({ 'status.dishGetStatus.alerts.thermalThrottle': false })
+  })
+
+  it('purges samples and closed events beyond retention', () => {
+    const db = open()
+    const now = Date.now()
+    const oldTimestamp = new Date(now - 40 * 86_400_000).toISOString()
+    const recentTimestamp = new Date(now - 86_400_000).toISOString()
+    const oldUnreferenced = db.insertSample(makeSample(oldTimestamp))
+    const oldReferenced = db.insertSample(makeSample(oldTimestamp))
+    db.insertSample(makeSample(recentTimestamp))
+
+    const closedEvent = db.openEvent('latency', 'warning', oldTimestamp, 'old event', oldReferenced.id)
+    db.closeEvent(closedEvent.id, oldTimestamp, oldReferenced.id)
+    db.openEvent('latency', 'warning', oldTimestamp, 'still open', oldReferenced.id)
+
+    const removed = db.purgeExpiredSamples(30, now)
+    expect(removed).toBe(1)
+    expect(db.latestSample()?.timestamp).toBe(recentTimestamp)
+    // The sample anchoring the still-open event survives; the unreferenced one is gone.
+    const remainingIds = db.samplePage('all', 0, 10).samples.map((sample) => sample.id)
+    expect(remainingIds).not.toContain(oldUnreferenced.id)
+    expect(remainingIds).toContain(oldReferenced.id)
+    // Open events survive so the alert engine can still close them.
+    expect(db.openEvents()).toHaveLength(1)
+    expect(db.recentEvents().every((event) => event.message !== 'old event')).toBe(true)
+  })
+
+  it('keeps everything inside the retention window', () => {
+    const db = open()
+    const now = Date.now()
+    db.insertSample(makeSample(new Date(now - 86_400_000).toISOString()))
+    db.insertSample(makeSample(new Date(now).toISOString()))
+    expect(db.purgeExpiredSamples(30, now)).toBe(0)
+    expect(db.samplePage('all', 0, 10).total).toBe(2)
+  })
+
+  it('records session lifecycles and summarizes their sample window', () => {
+    const db = open()
+    const t0 = Date.parse('2026-07-07T10:00:00.000Z')
+    db.insertSample(makeSample(new Date(t0 - 60_000).toISOString())) // before the session
+
+    const session = db.startSession('Fort Irwin test', new Date(t0))
+    expect(session.ended_at).toBeNull()
+    expect(db.activeSession()?.id).toBe(session.id)
+
+    db.insertSample(makeSample(new Date(t0 + 5_000).toISOString()), { latitude: 35.26, longitude: -116.68 })
+    db.insertSample(makeSample(new Date(t0 + 10_000).toISOString()))
+    const stopped = db.stopSession(new Date(t0 + 15_000))
+    expect(stopped?.id).toBe(session.id)
+    expect(db.activeSession()).toBeNull()
+
+    db.insertSample(makeSample(new Date(t0 + 60_000).toISOString())) // after the session
+
+    const [summary] = db.listSessions()
+    expect(summary.id).toBe(session.id)
+    expect(summary.durationSeconds).toBe(15)
+    expect(summary.sampleCount).toBe(2)
+    expect(summary.gpsPointCount).toBe(1)
+    expect(summary.avgDownMbps).toBe(50)
+    expect(summary.reachablePct).toBe(100)
+  })
+
+  it('starting a session closes the previous one', () => {
+    const db = open()
+    const first = db.startSession('first', new Date('2026-07-07T10:00:00.000Z'))
+    const second = db.startSession('second', new Date('2026-07-07T11:00:00.000Z'))
+    expect(db.activeSession()?.id).toBe(second.id)
+    expect(db.getSession(first.id)?.ended_at).toBe('2026-07-07T11:00:00.000Z')
+  })
+
+  it('defaults blank session names and stores sample coordinates', () => {
+    const db = open()
+    const session = db.startSession('   ', new Date('2026-07-07T10:00:00.000Z'))
+    expect(session.name.startsWith('Session ')).toBe(true)
+    const stored = db.insertSample(makeSample(new Date().toISOString()), { latitude: 33.2, longitude: -117.4 })
+    const roundTripped = db.samplesBetween('2000-01-01', '2100-01-01').find((sample) => sample.id === stored.id)
+    expect(roundTripped?.latitude).toBe(33.2)
+    expect(roundTripped?.longitude).toBe(-117.4)
+  })
+})
