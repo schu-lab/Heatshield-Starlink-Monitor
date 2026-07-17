@@ -23,6 +23,7 @@ import { MetricChart } from './components/MetricChart'
 import { RawFlags } from './components/RawFlags'
 import { SettingsPanel } from './components/SettingsPanel'
 import { StatusSidebar } from './components/StatusSidebar'
+import { SunExposurePanel } from './components/SunExposurePanel'
 import { ThermalRibbon } from './components/ThermalRibbon'
 import { TelemetryViewer } from './components/TelemetryViewer'
 import { DishInsightsViewer } from './components/DishInsightsViewer'
@@ -315,6 +316,8 @@ export default function App(): React.JSX.Element {
           </section>
 
           {data && <DowntimePanel downtime={data.downtime} range={range} />}
+
+          {data && <SunExposurePanel exposure={data.sunExposure} />}
 
           <ThermalRibbon buckets={data?.ribbon ?? []} range={range} />
 

@@ -6,6 +6,7 @@ import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { samplesToCsv } from '../../shared/csv'
 import { summarizeDowntime } from '../../shared/downtime'
 import { parseObstructionMap } from '../../shared/insights'
+import { computeSunExposure, extractDishOrientation } from '../../shared/sun'
 import { buildHealthReportData, renderHealthReportHtml } from '../../shared/report'
 import { computeLiveHealthScore } from '../../shared/score'
 import {
@@ -114,6 +115,20 @@ function buildDashboardPayload(range: RangeKey): DashboardData {
   const nowMs = Date.now()
   const since = new Date(nowMs - RANGE_MS[range]).toISOString()
   const rangeEvents = database.eventsForRange(since, new Date(nowMs).toISOString())
+  // Sun model inputs: same observer fallback as the sky view (dish GPS, then
+  // manual coordinates), boresight from the latest stored status payload, and
+  // a fixed 14-day thermal lookback independent of the selected chart range.
+  const sunObserver =
+    dishLocation.location !== null
+      ? { latitude: dishLocation.location.latitude, longitude: dishLocation.location.longitude, source: 'dish' as const }
+      : settings.manualLatitude !== null && settings.manualLongitude !== null
+        ? { latitude: settings.manualLatitude, longitude: settings.manualLongitude, source: 'manual' as const }
+        : null
+  const sunExposure = computeSunExposure({
+    observer: sunObserver,
+    orientation: extractDishOrientation(current?.raw ?? null),
+    thermalEvents: database.eventsForRange(new Date(nowMs - 14 * 86_400_000).toISOString(), new Date(nowMs).toISOString())
+  })
   return {
     current,
     samples: slice.samples,
@@ -129,7 +144,8 @@ function buildDashboardPayload(range: RangeKey): DashboardData {
     activeSession: database.activeSession(),
     health,
     rangeEvents,
-    downtime: summarizeDowntime(rangeEvents, nowMs - RANGE_MS[range], nowMs)
+    downtime: summarizeDowntime(rangeEvents, nowMs - RANGE_MS[range], nowMs),
+    sunExposure
   }
 }
 

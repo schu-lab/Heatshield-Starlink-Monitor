@@ -105,6 +105,12 @@ function lastByKey(raw: unknown, patterns: RegExp[]): number | null {
   return lastNumber(pick(raw, patterns))
 }
 
+// Public path-pattern number lookup for consumers outside normalization
+// (e.g. shared/sun.ts pulling boresight angles out of a stored raw payload).
+export function pickNumberByPath(raw: unknown, patterns: RegExp[]): number | null {
+  return lastByKey(raw, patterns)
+}
+
 function asText(value: unknown, fallback: string): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback
 }

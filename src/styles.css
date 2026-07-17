@@ -346,6 +346,13 @@ button, select { color: inherit; }
 .downtime-bar i { display: block; height: 100%; background: linear-gradient(90deg, #d46335, var(--red)); }
 .downtime-empty { margin: 0; padding: 2px 15px 0; color: var(--faint); font-size: 10px; }
 
+.sun-panel { margin-top: 11px; padding-bottom: 13px; }
+.sun-reason { margin: 9px 15px 0; color: var(--muted); font-size: 9px; }
+.risk-chip { padding: 5px 8px; border-radius: 5px; font: 700 9px "Cascadia Code", monospace; letter-spacing: .08em; }
+.risk-chip.none { color: var(--cyan); border: 1px solid rgba(64,224,193,.22); background: rgba(64,224,193,.07); }
+.risk-chip.watch { color: var(--orange); border: 1px solid rgba(255,180,84,.22); background: rgba(255,180,84,.07); }
+.risk-chip.high { color: var(--red); border: 1px solid rgba(255,92,112,.3); background: rgba(255,92,112,.1); }
+
 .ribbon-panel { margin-top: 11px; padding-bottom: 12px; }
 .ribbon-summary { padding: 5px 8px; color: var(--orange); border: 1px solid rgba(255,180,84,.22); border-radius: 5px; background: rgba(255,180,84,.07); font: 600 9px "Cascadia Code", monospace; }
 .ribbon-scale { display: grid; height: 18px; margin: 0 15px; color: var(--faint); font: 7px "Cascadia Code", monospace; }
