@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   DiagnosticLine,
+  DisplayMode,
   HeatshieldApi,
   RangeKey,
   Settings,
@@ -11,6 +12,14 @@ import type {
 
 const api: HeatshieldApi = {
   getAppVersion: () => ipcRenderer.invoke('app:version'),
+  getDisplayMode: () => ipcRenderer.invoke('app:display-mode'),
+  setKiosk: (enabled: boolean) => ipcRenderer.invoke('app:set-kiosk', enabled),
+  onDisplayModeChanged: (callback: (mode: DisplayMode) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, mode: DisplayMode): void => callback(mode)
+    ipcRenderer.on('app:display-mode-changed', listener)
+    return () => ipcRenderer.removeListener('app:display-mode-changed', listener)
+  },
+  quitApp: () => ipcRenderer.invoke('app:quit'),
   getDashboard: (range: RangeKey) => ipcRenderer.invoke('dashboard:get', range),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings: Settings) => ipcRenderer.invoke('settings:save', settings),

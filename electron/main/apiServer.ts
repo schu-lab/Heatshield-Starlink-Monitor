@@ -42,10 +42,10 @@ export interface ApiResponse {
 
 const ROUTES = [
   { path: '/api/current', description: 'Latest sample' },
-  { path: '/api/dashboard', description: 'Full dashboard payload (?range=6h|24h|3d|7d)' },
+  { path: '/api/dashboard', description: 'Full dashboard payload (?range=6h|24h|3d|7d|14d|30d)' },
   { path: '/api/samples', description: 'Paged raw samples (?range=…|all&page=0&pageSize=100)' },
   { path: '/api/events', description: 'Recent alert events (?limit=40)' },
-  { path: '/api/speedtests', description: 'Speed test history (?range=6h|24h|3d|7d)' },
+  { path: '/api/speedtests', description: 'Speed test history (?range=6h|24h|3d|7d|14d|30d)' },
   { path: '/api/sessions', description: 'Recording sessions with aggregates' },
   { path: '/api/sky', description: 'Overhead Starlink satellites' },
   { path: '/api/status', description: 'Collector + service liveness' }

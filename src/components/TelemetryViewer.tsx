@@ -9,6 +9,8 @@ const RANGES: Array<{ key: ViewerRangeKey; label: string }> = [
   { key: '24h', label: '24 hours' },
   { key: '3d', label: '3 days' },
   { key: '7d', label: '7 days' },
+  { key: '14d', label: '14 days' },
+  { key: '30d', label: '30 days' },
   { key: 'all', label: 'All recorded' }
 ]
 

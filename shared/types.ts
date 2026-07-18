@@ -2,9 +2,9 @@ import type { DowntimeSummary } from './downtime'
 import type { RecoverySummary } from './incidents'
 import type { HealthScoreBreakdown } from './score'
 
-export type RangeKey = '6h' | '24h' | '3d' | '7d'
+export type RangeKey = '6h' | '24h' | '3d' | '7d' | '14d' | '30d'
 export type ViewerRangeKey = RangeKey | 'all'
-export const RANGE_KEYS: readonly RangeKey[] = ['6h', '24h', '3d', '7d']
+export const RANGE_KEYS: readonly RangeKey[] = ['6h', '24h', '3d', '7d', '14d', '30d']
 export const VIEWER_RANGE_KEYS: readonly ViewerRangeKey[] = [...RANGE_KEYS, 'all']
 
 export function isRangeKey(value: unknown): value is RangeKey {
@@ -367,6 +367,10 @@ export interface SkySnapshot {
 
 export interface HeatshieldApi {
   getAppVersion: () => Promise<string>
+  getDisplayMode: () => Promise<DisplayMode>
+  setKiosk: (enabled: boolean) => Promise<DisplayMode>
+  onDisplayModeChanged: (callback: (mode: DisplayMode) => void) => () => void
+  quitApp: () => Promise<void>
   getDashboard: (range: RangeKey) => Promise<DashboardData>
   getSettings: () => Promise<Settings>
   saveSettings: (settings: Settings) => Promise<Settings>
@@ -402,18 +406,42 @@ export interface HeatshieldApi {
   onDiagnosticLine: (callback: (line: DiagnosticLine) => void) => () => void
 }
 
+export interface DisplayMode {
+  kiosk: boolean
+  fullscreen: boolean
+}
+
 export const RANGE_MS: Record<RangeKey, number> = {
   '6h': 6 * 60 * 60 * 1000,
   '24h': 24 * 60 * 60 * 1000,
   '3d': 3 * 24 * 60 * 60 * 1000,
-  '7d': 7 * 24 * 60 * 60 * 1000
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '14d': 14 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000
 }
 
 export const RANGE_BUCKET_MS: Record<RangeKey, number> = {
   '6h': 5 * 60 * 1000,
   '24h': 10 * 60 * 1000,
   '3d': 60 * 60 * 1000,
-  '7d': 60 * 60 * 1000
+  '7d': 60 * 60 * 1000,
+  '14d': 2 * 60 * 60 * 1000,
+  '30d': 4 * 60 * 60 * 1000
+}
+
+// Beyond a week the window holds too many samples to materialize per refresh,
+// so the dashboard slice is aggregated in SQL instead. Deriving this from the
+// window length means a new long range picks up the fast path automatically.
+const AGGREGATE_ABOVE_MS = RANGE_MS['7d']
+
+export function isAggregatedRange(range: RangeKey): boolean {
+  return RANGE_MS[range] > AGGREGATE_ABOVE_MS
+}
+
+// Ranges denominated in days align the ribbon into 24-hour rows and expose a
+// worst-day figure. Stated here rather than sniffed from the key's spelling.
+export function isMultiDayRange(range: RangeKey): boolean {
+  return RANGE_MS[range] >= RANGE_MS['3d']
 }
 
 export const DEFAULT_SETTINGS: Settings = {

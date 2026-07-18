@@ -7,6 +7,7 @@ export default defineConfig({
       provider: 'v8',
       include: ['shared/**/*.ts'],
       reporter: ['text', 'html'],
+      reportsDirectory: '.cache/coverage',
       thresholds: {
         statements: 90,
         branches: 70,

@@ -1,18 +1,18 @@
 import { Flame, Info } from 'lucide-react'
-import type { RangeKey, RibbonBucket } from '../../shared/types'
+import { isMultiDayRange, RANGE_BUCKET_MS, type RangeKey, type RibbonBucket } from '../../shared/types'
 import { formatDateTime, formatNumber } from '../lib/format'
 
 const LABELS = ['Nominal', 'Warning', 'Throttle', 'Shutdown / context lost']
 
 export function ThermalRibbon({ buckets, range }: { buckets: RibbonBucket[]; range: RangeKey }): React.JSX.Element {
-  const daily = range === '3d' || range === '7d'
+  const daily = isMultiDayRange(range)
   const activeCount = buckets.filter((bucket) => bucket.thermalState > 0).length
-  const columns = daily ? 24 : buckets.length
+  const columns = daily ? Math.round(24 * 60 * 60 * 1000 / RANGE_BUCKET_MS[range]) : buckets.length
   const scaleIndexes =
     buckets.length === 0
       ? []
       : daily
-        ? [0, 6, 12, 18, 23]
+        ? [0, Math.floor(columns / 4), Math.floor(columns / 2), Math.floor(columns * 3 / 4), columns - 1]
         : [0, Math.floor(buckets.length / 2), buckets.length - 1]
 
   return (

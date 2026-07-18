@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { join, resolve } from 'node:path'
-import { copyFile, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
-import { samplesToCsv } from '../../shared/csv'
+import { CSV_HEADER_LINE, sampleToCsvLine } from '../../shared/csv'
 import { summarizeDowntime } from '../../shared/downtime'
 import { summarizeRecovery } from '../../shared/incidents'
 import { parseObstructionMap } from '../../shared/insights'
@@ -18,6 +18,7 @@ import {
   type DashboardData,
   type DebugDiagnostics,
   type DebugInfo,
+  type DisplayMode,
   type RangeKey,
   type Sample,
   type Settings,
@@ -57,6 +58,15 @@ let mainWindow: BrowserWindow | null = null
 
 const APP_ICON = join(__dirname, '../../resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
 const E2E_MODE = process.env.HEATSHIELD_E2E === '1'
+const KIOSK_LAUNCH = process.argv.includes('--kiosk')
+const CSV_FLUSH_BYTES = 1 << 20
+
+function getDisplayMode(): DisplayMode {
+  return {
+    kiosk: mainWindow?.isKiosk() ?? false,
+    fullscreen: mainWindow?.isFullScreen() ?? false
+  }
+}
 
 // Hosted CI has no route to a Starlink dish. Give E2E runs one deterministic
 // persisted sample and keep the live collector stopped so UI assertions never
@@ -83,22 +93,52 @@ function seedE2eSample(): void {
   database.insertSample(sample)
 }
 
-function showMainWindow(): void {
+// Leaving fullscreen restores the pre-kiosk bounds, which on an appliance
+// panel are the whole screen. Once the desktop panel and title bar take their
+// share, the footer - Quit, the database path, the export buttons - falls off
+// the bottom, and a touchscreen has no keyboard to recover with.
+//
+// The usable area cannot be computed here: labwc on the Pi reports workArea as
+// the full screen and never accounts for its panel, and Wayland clients cannot
+// position themselves. So the decision is handed to the window manager, which
+// does know: a window that would fill or overflow its display is maximized,
+// and the compositor lays that out inside the real usable area. A window that
+// already fits - any normal desktop window - is left exactly as it was.
+function fitWindowToWorkArea(window: BrowserWindow): void {
+  if (window.isDestroyed() || window.isFullScreen() || window.isKiosk()) return
+  const bounds = window.getBounds()
+  const display = screen.getDisplayMatching(bounds).bounds
+  if (bounds.width >= display.width || bounds.height >= display.height) window.maximize()
+}
+
+function showMainWindow(kiosk = false): void {
   if (!mainWindow || mainWindow.isDestroyed()) {
-    createWindow()
+    // Recreating a closed window must not silently drop kiosk mode: on the Pi
+    // that lands a 1500x980 desktop window on a 1024x600 panel. An existing
+    // window keeps whatever state the operator left it in.
+    createWindow(true, kiosk || KIOSK_LAUNCH)
     return
   }
+  if (kiosk && !mainWindow.isKiosk()) mainWindow.setKiosk(true)
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
 }
 
-function createWindow(showWhenReady = true): void {
+function createWindow(showWhenReady = true, kiosk = KIOSK_LAUNCH): void {
+  // On an appliance panel the screen is often exactly the kiosk size, so a
+  // 1024x600 restored window no longer fits once the desktop panel and title
+  // bar take their share and the footer lands off-screen. Size against the
+  // work area instead. Below-minimum touch displays still get the compact
+  // layout, while desktop windows keep a minimum that stays above the compact
+  // breakpoint so resizing one never silently turns on kiosk styling.
+  const workArea = screen.getPrimaryDisplay().workAreaSize
   const window = new BrowserWindow({
-    width: 1500,
-    height: 980,
-    minWidth: 1120,
-    minHeight: 720,
+    width: kiosk ? Math.min(1024, workArea.width) : 1500,
+    height: kiosk ? Math.min(600, workArea.height) : 980,
+    minWidth: Math.min(kiosk ? 800 : 1120, workArea.width),
+    minHeight: Math.min(kiosk ? 480 : 720, workArea.height),
+    kiosk,
     icon: APP_ICON,
     show: false,
     backgroundColor: '#080d12',
@@ -114,6 +154,17 @@ function createWindow(showWhenReady = true): void {
 
   mainWindow = window
   if (showWhenReady) window.on('ready-to-show', () => window.show())
+
+  // Keep the renderer's fullscreen affordance synchronized when kiosk mode
+  // changes through the window manager rather than the on-screen control.
+  const publishDisplayMode = (): void => {
+    if (!window.isDestroyed()) window.webContents.send('app:display-mode-changed', getDisplayMode())
+  }
+  window.on('enter-full-screen', publishDisplayMode)
+  window.on('leave-full-screen', () => {
+    fitWindowToWorkArea(window)
+    publishDisplayMode()
+  })
 
   // A dead renderer otherwise leaves a permanently blank window while the
   // collector keeps running in the main process. Reload to recover, but stop
@@ -346,6 +397,25 @@ function registerIpc(): void {
     }
   })
   ipcMain.handle('app:show-main', () => showMainWindow())
+  ipcMain.handle('app:display-mode', () => getDisplayMode())
+  ipcMain.handle('app:set-kiosk', (_event, input: unknown) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return getDisplayMode()
+    const enabled = parseInput(booleanSchema, input)
+    // A window fullscreened by the compositor or a keybinding is not in kiosk
+    // mode, and setKiosk(false) is a no-op for it. Clear whichever state the
+    // window is actually in, or the on-screen control does nothing and a
+    // touchscreen operator has no keyboard to escape with.
+    if (enabled) {
+      mainWindow.setKiosk(true)
+    } else {
+      if (mainWindow.isKiosk()) mainWindow.setKiosk(false)
+      if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false)
+    }
+    const mode = getDisplayMode()
+    mainWindow.webContents.send('app:display-mode-changed', mode)
+    return mode
+  })
+  ipcMain.handle('app:quit', () => app.quit())
   ipcMain.handle('api:status', (): ApiStatus => apiStatus())
   ipcMain.handle('app:version', () => app.getVersion())
   ipcMain.handle('debug:info', (): DebugInfo => buildDebugInfo())
@@ -368,9 +438,26 @@ function registerIpc(): void {
     })
     if (result.canceled || !result.filePath) return { canceled: true }
     const since = new Date(Date.now() - RANGE_MS[safeRange]).toISOString()
-    const samples = database.samplesSince(since)
-    await writeFile(result.filePath, samplesToCsv(samples), 'utf8')
-    return { canceled: false, path: result.filePath, rows: samples.length }
+    // Streamed rather than joined in memory: a 30-day export carries every
+    // stored payload and would otherwise build a multi-gigabyte string.
+    const handle = await open(result.filePath, 'w')
+    let rows = 0
+    try {
+      await handle.write(CSV_HEADER_LINE, null, 'utf8')
+      let chunk = ''
+      for (const sample of database.iterateSamplesSince(since)) {
+        chunk += sampleToCsvLine(sample)
+        rows += 1
+        if (chunk.length >= CSV_FLUSH_BYTES) {
+          await handle.write(chunk, null, 'utf8')
+          chunk = ''
+        }
+      }
+      if (chunk) await handle.write(chunk, null, 'utf8')
+    } finally {
+      await handle.close()
+    }
+    return { canceled: false, path: result.filePath, rows }
   })
   ipcMain.handle('report:export-pdf', async (_event, range: unknown) => {
     const safeRange: RangeKey = isRangeKey(range) ? range : '24h'
@@ -385,7 +472,7 @@ function registerIpc(): void {
     const since = new Date(generatedAt.getTime() - RANGE_MS[safeRange]).toISOString()
     const until = generatedAt.toISOString()
     const settings = database.getSettings()
-    const samples = database.samplesSince(since)
+    const samples = database.leanSamplesSince(since)
     const events = database.eventsForRange(since, until)
     const obstructionMap = await reportObstructionMap()
     const report = buildHealthReportData({
@@ -669,7 +756,9 @@ const hasSingleInstanceLock = E2E_MODE || app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) {
   app.quit()
 } else {
-  app.on('second-instance', () => showMainWindow())
+  // The Pi starts collection hidden at login. A later desktop launch is the
+  // second instance, so carry its kiosk request over to the existing process.
+  app.on('second-instance', (_event, argv) => showMainWindow(argv.includes('--kiosk')))
 
   app.whenReady().then(() => {
     electronApp.setAppUserModelId('local.heatshield.monitor')

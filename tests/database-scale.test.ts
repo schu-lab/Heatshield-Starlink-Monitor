@@ -58,6 +58,16 @@ describe.runIf(enabled)('production-scale database', () => {
     expect(elapsed).toBeLessThan(5_000)
   })
 
+  it('keeps the full thirty-day dashboard bounded and responsive', () => {
+    const started = performance.now()
+    const dashboard = database.dashboardSlice('30d', now)
+    const elapsed = performance.now() - started
+    expect(dashboard.samples.length).toBeGreaterThan(0)
+    expect(dashboard.samples.length).toBeLessThanOrEqual(450)
+    expect(dashboard.ribbon).toHaveLength(180)
+    expect(elapsed).toBeLessThan(5_000)
+  })
+
   it('keeps paging and health checks responsive', () => {
     const pageStarted = performance.now()
     const page = database.samplePage('all', 0, 100, now)

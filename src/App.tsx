@@ -7,9 +7,12 @@ import {
   FileText,
   Gauge,
   Info,
+  Maximize2,
+  Minimize2,
   Radar,
   Pause,
   Play,
+  Power,
   Radio,
   RefreshCw,
   Satellite,
@@ -19,7 +22,7 @@ import {
   Wrench
 } from 'lucide-react'
 import type { HealthScoreBreakdown } from '../shared/score'
-import type { DashboardData, RangeKey, Settings, StoredSample } from '../shared/types'
+import type { DashboardData, DisplayMode, RangeKey, Settings, StoredSample } from '../shared/types'
 import { DowntimePanel } from './components/DowntimePanel'
 import { EventsTable } from './components/EventsTable'
 import { MetricChart } from './components/MetricChart'
@@ -34,11 +37,13 @@ import { SpeedTestModal } from './components/SpeedTestModal'
 import { DiagnosticsModal } from './components/DiagnosticsModal'
 import { SessionsModal } from './components/SessionsModal'
 import { DebugPanel } from './components/DebugPanel'
+import { useDragScroll } from './hooks/useDragScroll'
 import { formatClock, formatDateTime, formatDuration, formatNumber } from './lib/format'
 
-const RANGES: RangeKey[] = ['6h', '24h', '3d', '7d']
+const RANGES: RangeKey[] = ['6h', '24h', '3d', '7d', '14d', '30d']
 
 export default function App(): React.JSX.Element {
+  useDragScroll()
   const [range, setRange] = useState<RangeKey>('24h')
   const [data, setData] = useState<DashboardData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -50,8 +55,10 @@ export default function App(): React.JSX.Element {
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [debugOpen, setDebugOpen] = useState(false)
+  const [displayMode, setDisplayMode] = useState<DisplayMode>({ kiosk: false, fullscreen: false })
   const [appVersion, setAppVersion] = useState('')
   const [toast, setToast] = useState('')
+  const [quitArmed, setQuitArmed] = useState(false)
   const loadSequence = useRef(0)
 
   const load = useCallback(
@@ -87,7 +94,18 @@ export default function App(): React.JSX.Element {
   }, [toast])
 
   useEffect(() => {
+    if (!quitArmed) return
+    const timer = setTimeout(() => setQuitArmed(false), 4000)
+    return () => clearTimeout(timer)
+  }, [quitArmed])
+
+  useEffect(() => {
     void window.heatshield.getAppVersion().then(setAppVersion)
+  }, [])
+
+  useEffect(() => {
+    void window.heatshield.getDisplayMode().then(setDisplayMode)
+    return window.heatshield.onDisplayModeChanged(setDisplayMode)
   }, [])
 
   // Hidden debug console: Ctrl+Shift+D reveals power-user internals.
@@ -146,6 +164,23 @@ export default function App(): React.JSX.Element {
     await load(true)
   }
 
+  // Kiosk and window-manager fullscreen are distinct states, but the control
+  // presents them as one "is the app filling the screen" affordance.
+  const immersive = displayMode.kiosk || displayMode.fullscreen
+
+  const toggleKiosk = async (): Promise<void> => {
+    setDisplayMode(await window.heatshield.setKiosk(!immersive))
+  }
+
+  const requestQuit = (): void => {
+    if (!quitArmed) {
+      setQuitArmed(true)
+      setToast('Tap Confirm quit to stop Heatshield')
+      return
+    }
+    void window.heatshield.quitApp()
+  }
+
   const current = data?.current ?? null
   const sampleAge = current ? Math.max(0, Date.now() - Date.parse(current.timestamp)) : null
   const isLive = Boolean(data?.collectorRunning && current?.reachable && sampleAge !== null && sampleAge < 60_000)
@@ -189,6 +224,7 @@ export default function App(): React.JSX.Element {
             <div className="brand-kicker">STARLINK MINI OBSERVATORY</div>
           </div>
         </div>
+        <KioskClock />
         <div className="topbar-center">
           <span className={`live-dot ${!data?.collectorRunning ? 'paused' : isLive ? 'online' : 'offline'}`} />
           <span className="topbar-status-copy">
@@ -240,6 +276,14 @@ export default function App(): React.JSX.Element {
           </button>
           <button className="button secondary topbar-action" onClick={() => setSettingsOpen(true)} aria-label="Settings">
             <SettingsIcon size={16} /><span className="topbar-action-label">Settings</span>
+          </button>
+          <button
+            className="button secondary topbar-action kiosk-toggle"
+            onClick={() => void toggleKiosk()}
+            aria-label={immersive ? 'Exit full screen' : 'Enter full screen'}
+          >
+            {immersive ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            <span className="topbar-action-label">{immersive ? 'Exit full screen' : 'Full screen'}</span>
           </button>
         </div>
       </header>
@@ -349,10 +393,19 @@ export default function App(): React.JSX.Element {
       </div>
 
       <footer className="footer">
-        <span>
-          <span className={`footer-led ${data?.collectorRunning ? '' : 'paused'}`} />
-          {data?.collectorRunning ? 'SQLite logging active' : 'Collection paused'}
-        </span>
+        <div className="footer-left">
+          <button
+            className={`button quit-button ${quitArmed ? 'armed' : ''}`}
+            onClick={requestQuit}
+            aria-label={quitArmed ? 'Confirm quit Heatshield' : 'Quit Heatshield'}
+          >
+            <Power size={15} /> {quitArmed ? 'Confirm quit' : 'Quit'}
+          </button>
+          <span className="footer-status">
+            <span className={`footer-led ${data?.collectorRunning ? '' : 'paused'}`} />
+            {data?.collectorRunning ? 'SQLite logging active' : 'Collection paused'}
+          </span>
+        </div>
         <span className="footer-path" title={data?.dbPath}>{data?.dbPath ?? 'Preparing database…'}</span>
         <div className="footer-actions">
           <button className="button secondary" onClick={() => void exportReport()}>
@@ -385,6 +438,23 @@ export default function App(): React.JSX.Element {
       {toast && <div className="toast">{toast}</div>}
       {!splashGone && <BootSplash faded={Boolean(data)} host={data?.settings.dishHost} />}
     </div>
+  )
+}
+
+function KioskClock(): React.JSX.Element {
+  const [iso, setIso] = useState(() => new Date().toISOString())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setIso(new Date().toISOString()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const zuluStamp = formatDateTime(iso)
+
+  return (
+    <time className="kiosk-clock" dateTime={iso} aria-label={`${zuluStamp} Zulu time`}>
+      <strong>{zuluStamp}</strong>
+    </time>
   )
 }
 
