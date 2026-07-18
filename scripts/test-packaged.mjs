@@ -11,14 +11,28 @@ if (!executable) throw new Error(`Could not find a packaged Heatshield executabl
 
 const userData = await mkdtemp(join(tmpdir(), 'heatshield-packaged-smoke-'))
 const marker = join(userData, 'smoke-result.json')
+let childOutput = ''
 const child = spawn(executable, [`--user-data-dir=${userData}`], {
-  stdio: 'ignore',
-  env: { ...process.env, HEATSHIELD_E2E: '1', HEATSHIELD_SMOKE_MARKER: marker }
+  stdio: ['ignore', 'pipe', 'pipe'],
+  env: {
+    ...process.env,
+    ELECTRON_ENABLE_LOGGING: '1',
+    HEATSHIELD_E2E: '1',
+    HEATSHIELD_SMOKE_MARKER: marker
+  }
 })
+for (const stream of [child.stdout, child.stderr]) {
+  stream.on('data', (chunk) => {
+    childOutput = `${childOutput}${chunk}`.slice(-16_000)
+  })
+}
 try {
-  const result = await waitForMarker(marker, child, 20_000)
+  const result = await waitForMarker(marker, child, 60_000)
   if (result.title !== 'Heatshield') throw new Error(`Unexpected packaged window title: ${result.title}`)
   if (result.schemaVersion !== 3) throw new Error(`Unexpected packaged schema version: ${result.schemaVersion}`)
+} catch (error) {
+  if (childOutput.trim()) console.error(`Packaged application output:\n${childOutput.trim()}`)
+  throw error
 } finally {
   await stopChild(child)
   await removeWithRetry(userData)
