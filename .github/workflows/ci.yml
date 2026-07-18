@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   quality:
     strategy:
@@ -32,6 +36,11 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum npx playwright test
       - run: npm run pack
+      - name: Configure Chromium SUID sandbox (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root:root release-unpacked/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 release-unpacked/linux-unpacked/chrome-sandbox
       - name: Packaged application smoke test
         if: runner.os != 'Linux'
         run: npm run test:packaged
