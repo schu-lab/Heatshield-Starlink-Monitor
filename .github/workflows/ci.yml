@@ -1,7 +1,10 @@
 name: CI
 
+# Pull requests are covered by the pull_request event, so pushes only trigger a
+# run on main. Listening to both unqualified would run every PR branch twice.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -11,23 +14,18 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Every push gets fast, deterministic feedback: lint, type-check, unit and
-# database tests, and a compile on all three target platforms.
+# One fast, deterministic check per change: lint, type-check, unit and database
+# tests, and a compile.
 #
-# Launching the packaged Electron app is deliberately not part of this. Those
-# checks depend on runner display, font, and window-chrome behaviour, which
-# varies per platform and fails for reasons unrelated to the change under test.
-# The release workflow still runs the full cross-platform gate - E2E, packaging,
-# and packaged smoke tests - before anything ships, so nothing reaches a user
-# without being exercised end to end. Run `npm run test:e2e` locally when
-# touching the renderer, main process, or IPC.
+# This runs on Linux only, and does not launch the packaged Electron app. The
+# release workflow still runs the full gate - end-to-end suite, packaging, and
+# packaged smoke tests - on Windows, macOS, and Linux before anything ships, so
+# platform-specific and runtime problems are caught there rather than on every
+# push. Run `npm run test:e2e` locally when touching the renderer, main process,
+# or IPC.
 jobs:
-  quality:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+  test:
+    runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
