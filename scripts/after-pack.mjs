@@ -3,10 +3,11 @@ import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses'
 
 export default async function hardenElectron(context) {
   const productName = context.packager.appInfo.productFilename
+  const executableName = context.electronPlatformName === 'linux' ? context.packager.executableName : productName
   const executable =
     context.electronPlatformName === 'darwin'
       ? join(context.appOutDir, `${productName}.app`, 'Contents', 'MacOS', productName)
-      : join(context.appOutDir, context.electronPlatformName === 'win32' ? `${productName}.exe` : productName)
+      : join(context.appOutDir, context.electronPlatformName === 'win32' ? `${productName}.exe` : executableName)
 
   await flipFuses(executable, {
     version: FuseVersion.V1,
