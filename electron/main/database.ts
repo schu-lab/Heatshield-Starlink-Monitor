@@ -4,11 +4,13 @@ import { mkdirSync, statSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { downsampleForDashboard } from '../../shared/downsample'
 import { liveFlagsOf } from '../../shared/normalization'
-import { aggregateRibbon } from '../../shared/ribbon'
+import { activeFlagNames, aggregateRibbon, maxNullable } from '../../shared/ribbon'
 import { logger } from './logger'
 import {
   DEFAULT_SETTINGS,
+  RANGE_BUCKET_MS,
   RANGE_MS,
+  isAggregatedRange,
   type DatabaseHealth,
   type EventRecord,
   type RangeKey,
@@ -46,12 +48,31 @@ type SampleRow = {
 
 type LeanSampleRow = Omit<SampleRow, 'raw_json'>
 
+type ChartAggregateRow = {
+  bucket_index: number
+  id: number
+  timestamp: string
+  sample_count: number
+  reachable: number
+  dish_state: string | null
+  uptime_seconds: number | null
+  down_mbps: number | null
+  up_mbps: number | null
+  latency_ms: number | null
+  drop_rate: number | null
+  max_obstruction: number | null
+  power_watts: number | null
+  thermal_state: 0 | 1 | 2 | 3
+  flag_sets: string
+}
+
 const LEAN_COLUMNS =
   'id, timestamp, reachable, dish_state, uptime_seconds, down_mbps, up_mbps, latency_ms, drop_rate, obstruction_pct, power_watts, thermal_state, thermal_flags_json'
 const LATEST_SCHEMA_VERSION = 3
 
 export class HeatshieldDatabase {
   private readonly db: Database.Database
+  private readonly aggregateCache = new Map<string, { samples: StoredSample[]; ribbon: RibbonBucket[] }>()
 
   constructor(readonly path: string) {
     mkdirSync(dirname(path), { recursive: true })
@@ -365,6 +386,25 @@ export class HeatshieldDatabase {
     return rows.map(rowToSample)
   }
 
+  // The health report reads only normalized columns, so skip the compressed
+  // payload entirely: gunzipping a month of snapshots is what made long-range
+  // exports stall the main process.
+  leanSamplesSince(since: string): StoredSample[] {
+    const rows = this.db
+      .prepare(`SELECT ${LEAN_COLUMNS} FROM samples WHERE timestamp >= ? ORDER BY timestamp ASC, id ASC`)
+      .all(since) as LeanSampleRow[]
+    return rows.map(rowToLeanSample)
+  }
+
+  // CSV keeps the stored payload, so yield rows one at a time and let the
+  // caller stream them out rather than materializing the whole window.
+  *iterateSamplesSince(since: string): Generator<StoredSample> {
+    const statement = this.db.prepare('SELECT * FROM samples WHERE timestamp >= ? ORDER BY timestamp ASC, id ASC')
+    for (const row of statement.iterate(since) as Iterable<SampleRow>) {
+      yield rowToSample(row)
+    }
+  }
+
   samplesBetween(since: string, until: string): StoredSample[] {
     const rows = this.db
       .prepare('SELECT * FROM samples WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp ASC, id ASC')
@@ -414,6 +454,7 @@ export class HeatshieldDatabase {
   // the raw payload of every row in range made each dashboard refresh cost
   // seconds once the database grew past a few hours of samples.
   dashboardSlice(range: RangeKey, now = Date.now()): { samples: StoredSample[]; ribbon: RibbonBucket[] } {
+    if (isAggregatedRange(range)) return this.aggregatedDashboardSlice(range, now)
     const since = new Date(now - RANGE_MS[range]).toISOString()
     const rows = this.db
       .prepare(`SELECT ${LEAN_COLUMNS} FROM samples WHERE timestamp >= ? ORDER BY timestamp ASC, id ASC`)
@@ -423,6 +464,98 @@ export class HeatshieldDatabase {
       samples: downsampleForDashboard(samples, RANGE_MS[range] / DASHBOARD_BUCKETS),
       ribbon: aggregateRibbon(samples, range, now)
     }
+  }
+
+  // Long windows can contain more than half a million five-second samples.
+  // Aggregate them inside SQLite so the main process only materializes a few
+  // hundred chart and ribbon buckets instead of repeatedly deserializing the
+  // entire retention window. One scan feeds both outputs: chart buckets are
+  // sized to divide a ribbon bucket evenly, so the ribbon folds from them in
+  // memory instead of costing a second pass over the same rows.
+  private aggregatedDashboardSlice(range: RangeKey, now: number): { samples: StoredSample[]; ribbon: RibbonBucket[] } {
+    // A chart point on these ranges spans hours, so recomputing on every
+    // five-second sample burns CPU for a result no operator can see change.
+    const cacheKey = `${range}:${Math.floor(now / AGGREGATE_CACHE_MS)}`
+    const cached = this.aggregateCache.get(cacheKey)
+    if (cached) return cloneAggregate(cached)
+
+    const rangeMs = RANGE_MS[range]
+    const startTime = now - rangeMs
+    const since = new Date(startTime).toISOString()
+    const until = new Date(now).toISOString()
+    const startSeconds = Math.floor(startTime / 1000)
+    const ribbonBucketSeconds = Math.max(1, Math.round(RANGE_BUCKET_MS[range] / 1000))
+    const ribbonBucketCount = Math.ceil(rangeMs / RANGE_BUCKET_MS[range])
+    // Subdivide each ribbon bucket as finely as the chart budget allows so the
+    // two views stay aligned and a single GROUP BY serves both.
+    const subdivisions = Math.max(1, Math.floor(DASHBOARD_BUCKETS / ribbonBucketCount))
+    const chartBucketSeconds = Math.max(1, Math.round(ribbonBucketSeconds / subdivisions))
+
+    const rows = this.db
+      .prepare(`
+        SELECT
+          CAST((unixepoch(timestamp) - ?) / ? AS INTEGER) AS bucket_index,
+          MIN(id) AS id,
+          MIN(timestamp) AS timestamp,
+          COUNT(*) AS sample_count,
+          MAX(reachable) AS reachable,
+          MAX(CASE WHEN reachable = 1 THEN dish_state END) AS dish_state,
+          MAX(uptime_seconds) AS uptime_seconds,
+          MAX(down_mbps) AS down_mbps,
+          MAX(up_mbps) AS up_mbps,
+          MAX(latency_ms) AS latency_ms,
+          MAX(drop_rate) AS drop_rate,
+          MAX(obstruction_pct) AS max_obstruction,
+          MAX(power_watts) AS power_watts,
+          MAX(thermal_state) AS thermal_state,
+          json_group_array(DISTINCT CASE WHEN thermal_flags_json <> '{}' THEN thermal_flags_json END) AS flag_sets
+        FROM samples
+        WHERE timestamp >= ? AND timestamp <= ?
+        GROUP BY bucket_index
+        ORDER BY bucket_index ASC
+      `)
+      .all(startSeconds, chartBucketSeconds, since, until) as ChartAggregateRow[]
+
+    const ribbon = aggregateRibbon([], range, now)
+    const samples: StoredSample[] = []
+    for (const row of rows) {
+      const flags = flagNamesFromSets(row.flag_sets)
+      samples.push(rowToLeanSample({
+        id: row.id,
+        timestamp: row.timestamp,
+        // A bucket counts as reachable when any sample in it was: collapsing
+        // hours of good telemetry because one poll failed hides the data the
+        // chart exists to show.
+        reachable: row.reachable,
+        dish_state: row.dish_state ?? 'UNREACHABLE',
+        uptime_seconds: row.uptime_seconds,
+        down_mbps: row.down_mbps,
+        up_mbps: row.up_mbps,
+        latency_ms: row.latency_ms,
+        drop_rate: row.drop_rate,
+        obstruction_pct: row.max_obstruction,
+        power_watts: row.power_watts,
+        thermal_state: row.thermal_state,
+        thermal_flags_json: '{}',
+        raw_gz: null,
+        latitude: null,
+        longitude: null
+      }))
+
+      const bucket = ribbon[Math.floor(row.bucket_index / subdivisions)]
+      if (!bucket) continue
+      bucket.sampleCount += row.sample_count
+      bucket.thermalState = Math.max(bucket.thermalState, row.thermal_state) as RibbonBucket['thermalState']
+      bucket.maxLatency = maxNullable(bucket.maxLatency, row.latency_ms)
+      bucket.maxDropRate = maxNullable(bucket.maxDropRate, row.drop_rate)
+      bucket.maxObstruction = maxNullable(bucket.maxObstruction, row.max_obstruction)
+      if (flags.length > 0) bucket.flags = [...new Set([...bucket.flags, ...flags])]
+    }
+
+    const slice = { samples, ribbon }
+    if (this.aggregateCache.size >= AGGREGATE_CACHE_ENTRIES) this.aggregateCache.clear()
+    this.aggregateCache.set(cacheKey, slice)
+    return cloneAggregate(slice)
   }
 
   recentEvents(limit = 40): EventRecord[] {
@@ -643,6 +776,37 @@ const HISTORY_TRIM_MARKER = '(ring buffers trimmed before storage)'
 // each (per-metric maxima), so this stays well under a few thousand points.
 const DASHBOARD_BUCKETS = 450
 
+// A chart point on an aggregated range spans hours, so a slightly stale slice
+// is indistinguishable on screen while saving a full scan every poll.
+const AGGREGATE_CACHE_MS = 60_000
+const AGGREGATE_CACHE_ENTRIES = 8
+
+// Callers mutate the ribbon and sample arrays they receive, so hand out a copy
+// rather than letting one dashboard refresh corrupt the cached slice.
+function cloneAggregate(slice: { samples: StoredSample[]; ribbon: RibbonBucket[] }): {
+  samples: StoredSample[]
+  ribbon: RibbonBucket[]
+} {
+  return {
+    samples: slice.samples.map((sample) => ({ ...sample })),
+    ribbon: slice.ribbon.map((bucket) => ({ ...bucket, flags: [...bucket.flags] }))
+  }
+}
+
+// SQLite hands back the distinct non-empty flag objects in the bucket. A
+// lexicographic MAX over these strings would let the nominal '{}' mask real
+// flags, so the union is taken here instead.
+function flagNamesFromSets(flagSets: string): string[] {
+  const parsed = safeJson(flagSets)
+  if (!Array.isArray(parsed)) return []
+  const names = new Set<string>()
+  for (const entry of parsed) {
+    if (typeof entry !== 'string') continue
+    for (const name of activeFlagNames(safeJson(entry))) names.add(name)
+  }
+  return [...names]
+}
+
 // The get_history response repeats ring buffers (~100 KB of arrays per poll)
 // whose latest values are already collapsed into the numeric columns; storing
 // them per-sample bloats the database by gigabytes per day.
@@ -756,4 +920,3 @@ function sizeOf(path: string): number {
     return 0
   }
 }
-

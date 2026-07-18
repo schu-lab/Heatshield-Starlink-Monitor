@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Generated caches and test artifacts, kept out of the project root
+.cache/
+
 # Build output / packaged app
 out/
 dist/

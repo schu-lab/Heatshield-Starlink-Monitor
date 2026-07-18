@@ -14,6 +14,7 @@ exact filenames so the main [`README.md`](../../README.md) picks them up:
 
 | Filename | What to capture |
 | --- | --- |
+| `raspberry-pi-kiosk.png` | The live 1024x600 Raspberry Pi touchscreen kiosk with the Zulu clock, version badge, touch controls, and 30-day telemetry selected. |
 | `dashboard.png` | The current v0.1.4 telemetry console — version badge, stacked live timestamp, health-aware current-session bar, compact actions, charts, downtime, and thermal ribbon. |
 | `overheat-markers.png` | The four-chart grid during a thermal event, showing the orange throttle and red shutdown markers. |
 | `thermal-ribbon.png` | The daily-aligned thermal ribbon (3d or 7d range) showing a recurring pattern (the signature view). |
@@ -25,7 +26,7 @@ Tips for clean captures:
 
 - Run the app against a live dish so charts and cards contain real data.
 - Use the app's own window (no desktop clutter); crop to the window.
-- PNG, roughly 1400–1800 px wide keeps them sharp without bloating the repo.
+- Desktop captures should be roughly 1400–1800 px wide. Keep the Raspberry Pi kiosk capture at its native 1024x600 resolution.
 
 ## Before committing a screenshot
 

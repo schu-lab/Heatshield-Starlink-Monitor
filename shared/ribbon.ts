@@ -29,16 +29,21 @@ export function aggregateRibbon(
     bucket.maxLatency = maxNullable(bucket.maxLatency, sample.latency_ms)
     bucket.maxDropRate = maxNullable(bucket.maxDropRate, sample.drop_rate)
     bucket.maxObstruction = maxNullable(bucket.maxObstruction, sample.obstruction_pct)
-    const seen = Object.entries(sample.thermal_flags)
-      .filter(([, value]) => Boolean(value))
-      .map(([key]) => key.split('.').at(-1) ?? key)
-    bucket.flags = [...new Set([...bucket.flags, ...seen])]
+    bucket.flags = [...new Set([...bucket.flags, ...activeFlagNames(sample.thermal_flags)])]
   }
 
   return buckets
 }
 
-function maxNullable(current: number | null, value: number | null): number | null {
+// Flag keys arrive as dotted gRPC paths; the ribbon shows only the leaf name.
+export function activeFlagNames(flags: unknown): string[] {
+  if (typeof flags !== 'object' || flags === null || Array.isArray(flags)) return []
+  return Object.entries(flags as Record<string, unknown>)
+    .filter(([, value]) => Boolean(value))
+    .map(([key]) => key.split('.').at(-1) ?? key)
+}
+
+export function maxNullable(current: number | null, value: number | null): number | null {
   if (value === null) return current
   return current === null ? value : Math.max(current, value)
 }

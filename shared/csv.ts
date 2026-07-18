@@ -26,25 +26,30 @@ function escapeCsv(value: unknown): string {
   return stringValue
 }
 
+export const CSV_HEADER_LINE = `${HEADERS.join(',')}\r\n`
+
+// Exposed per row so a long export can be streamed to disk: a month of
+// samples carries their stored payloads and will not fit in one string.
+export function sampleToCsvLine(sample: Sample): string {
+  const values: unknown[] = [
+    sample.id,
+    sample.timestamp,
+    sample.reachable,
+    sample.dish_state,
+    sample.uptime_seconds,
+    sample.down_mbps,
+    sample.up_mbps,
+    sample.latency_ms,
+    sample.drop_rate,
+    sample.obstruction_pct,
+    sample.power_watts,
+    sample.thermal_state,
+    JSON.stringify(sample.thermal_flags),
+    JSON.stringify(sample.raw)
+  ]
+  return `${values.map(escapeCsv).join(',')}\r\n`
+}
+
 export function samplesToCsv(samples: Sample[]): string {
-  const lines = samples.map((sample) => {
-    const values: unknown[] = [
-      sample.id,
-      sample.timestamp,
-      sample.reachable,
-      sample.dish_state,
-      sample.uptime_seconds,
-      sample.down_mbps,
-      sample.up_mbps,
-      sample.latency_ms,
-      sample.drop_rate,
-      sample.obstruction_pct,
-      sample.power_watts,
-      sample.thermal_state,
-      JSON.stringify(sample.thermal_flags),
-      JSON.stringify(sample.raw)
-    ]
-    return values.map(escapeCsv).join(',')
-  })
-  return `${HEADERS.join(',')}\r\n${lines.join('\r\n')}${lines.length ? '\r\n' : ''}`
+  return CSV_HEADER_LINE + samples.map(sampleToCsvLine).join('')
 }

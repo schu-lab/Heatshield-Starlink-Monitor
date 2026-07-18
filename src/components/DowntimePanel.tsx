@@ -1,6 +1,6 @@
 import { WifiOff } from 'lucide-react'
 import type { DowntimeSummary } from '../../shared/downtime'
-import type { RangeKey } from '../../shared/types'
+import { isMultiDayRange, type RangeKey } from '../../shared/types'
 import { formatDuration } from '../lib/format'
 
 // Range-scoped downtime headline: how long the link was actually offline, and
@@ -10,7 +10,7 @@ export function DowntimePanel({ downtime, range }: { downtime: DowntimeSummary; 
   const hasOffline = downtime.offlineSeconds > 0
   const hasAnything = hasOffline || downtime.throttledSeconds > 0
   const thermalShare = hasOffline ? downtime.thermalOfflineSeconds / downtime.offlineSeconds : 0
-  const multiDay = range === '3d' || range === '7d'
+  const multiDay = isMultiDayRange(range)
 
   return (
     <section className="panel downtime-panel">

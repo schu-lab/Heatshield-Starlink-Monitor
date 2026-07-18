@@ -170,6 +170,86 @@ describe.runIf(sqliteAvailable)('HeatshieldDatabase', () => {
     expect(db.samplePage('all', 0, 10).total).toBe(2)
   })
 
+  it('builds bounded thirty-day chart and ribbon aggregates', () => {
+    const db = open()
+    const now = Date.parse('2026-07-18T16:00:00.000Z')
+    const old = makeSample(new Date(now - 31 * 86_400_000).toISOString())
+    old.latency_ms = 999
+    db.insertSample(old)
+
+    const thermal = makeSample(new Date(now - 29 * 86_400_000).toISOString())
+    thermal.reachable = false
+    thermal.latency_ms = 240
+    thermal.thermal_state = 2
+    thermal.thermal_flags = { thermalThrottle: true }
+    db.insertSample(thermal)
+
+    const recent = makeSample(new Date(now - 10 * 86_400_000).toISOString())
+    recent.down_mbps = 175
+    db.insertSample(recent)
+
+    const dashboard = db.dashboardSlice('30d', now)
+    expect(dashboard.samples.length).toBeLessThanOrEqual(450)
+    expect(dashboard.samples.some((sample) => !sample.reachable && sample.latency_ms === 240)).toBe(true)
+    expect(dashboard.samples.some((sample) => sample.down_mbps === 175)).toBe(true)
+    expect(dashboard.samples.some((sample) => sample.latency_ms === 999)).toBe(false)
+    expect(dashboard.ribbon).toHaveLength(180)
+    expect(dashboard.ribbon.some((bucket) => bucket.thermalState === 2)).toBe(true)
+  })
+
+  it('keeps thermal flags visible when a bucket also holds nominal samples', () => {
+    const db = open()
+    const now = Date.parse('2026-07-18T16:00:00.000Z')
+    // Same four-hour ribbon bucket: one flagged sample among nominal ones.
+    // A lexicographic MAX over the stored JSON would report '{}' here,
+    // because '}' sorts above '"'.
+    const base = now - 10 * 86_400_000
+    for (let index = 0; index < 5; index += 1) {
+      db.insertSample(makeSample(new Date(base + index * 60_000).toISOString()))
+    }
+    const throttled = makeSample(new Date(base + 5 * 60_000).toISOString())
+    throttled.thermal_state = 2
+    throttled.thermal_flags = { 'status.dishGetStatus.alerts.thermalThrottle': true }
+    db.insertSample(throttled)
+
+    const heating = makeSample(new Date(base + 6 * 60_000).toISOString())
+    heating.thermal_state = 1
+    heating.thermal_flags = { 'status.dishGetStatus.alerts.isHeating': true }
+    db.insertSample(heating)
+
+    const bucket = db.dashboardSlice('30d', now).ribbon.find((candidate) => candidate.sampleCount > 0)
+    expect(bucket).toBeDefined()
+    expect(bucket?.sampleCount).toBe(7)
+    expect(bucket?.thermalState).toBe(2)
+    // The union of every flag seen in the bucket, not one arbitrary winner.
+    expect([...(bucket?.flags ?? [])].sort()).toEqual(['isHeating', 'thermalThrottle'])
+  })
+
+  it('keeps a chart bucket reachable when only some of its samples failed', () => {
+    const db = open()
+    const now = Date.parse('2026-07-18T16:00:00.000Z')
+    const base = now - 10 * 86_400_000
+    const dropped = makeSample(new Date(base).toISOString())
+    dropped.reachable = false
+    dropped.dish_state = 'UNREACHABLE'
+    dropped.latency_ms = null
+    dropped.down_mbps = null
+    db.insertSample(dropped)
+
+    const good = makeSample(new Date(base + 60_000).toISOString())
+    good.latency_ms = 42
+    good.down_mbps = 88
+    db.insertSample(good)
+
+    // One failed poll must not discard the rest of the bucket: the chart drops
+    // unreachable points, so collapsing the bucket would erase hours of data.
+    const point = db.dashboardSlice('30d', now).samples.find((sample) => sample.latency_ms === 42)
+    expect(point).toBeDefined()
+    expect(point?.reachable).toBe(true)
+    expect(point?.dish_state).toBe('CONNECTED')
+    expect(point?.down_mbps).toBe(88)
+  })
+
   it('records session lifecycles and summarizes their sample window', () => {
     const db = open()
     const t0 = Date.parse('2026-07-07T10:00:00.000Z')
