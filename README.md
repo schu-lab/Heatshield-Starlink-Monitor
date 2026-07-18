@@ -241,6 +241,12 @@ npm run pack         # create an unpacked release for smoke testing
 npm run release:local
 ```
 
+Every push runs `npm run check` and `npm run build` on Windows, macOS, and Linux.
+Launching the packaged application is left to the release workflow, which runs
+the end-to-end suite, packaging, and packaged smoke tests on all three platforms
+before anything ships. Run `npm run test:e2e` locally when changing the
+renderer, the main process, or IPC.
+
 Local packaging targets the current operating system. Tagged CI builds Windows,
 macOS, and Linux artifacts. See [release/README.md](release/README.md) for the release
 layout, signing variables, manifests, and verification process.
