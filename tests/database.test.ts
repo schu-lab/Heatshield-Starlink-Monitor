@@ -213,4 +213,31 @@ describe.runIf(sqliteAvailable)('HeatshieldDatabase', () => {
     expect(roundTripped?.latitude).toBe(33.2)
     expect(roundTripped?.longitude).toBe(-117.4)
   })
+
+  it('keeps range analytics complete while bounding recent-event queries', () => {
+    const db = open()
+    const timestamp = '2026-07-07T10:00:00.000Z'
+    const sample = db.insertSample(makeSample(timestamp))
+    for (let index = 0; index < 501; index += 1) {
+      db.openEvent(`event_${index}`, 'warning', timestamp, `event ${index}`, sample.id)
+    }
+
+    expect(db.eventsForRange('2026-07-07T09:00:00.000Z', '2026-07-07T11:00:00.000Z')).toHaveLength(501)
+    expect(db.recentEvents(10_000)).toHaveLength(500)
+  })
+
+  it('uses a versioned schema and enforces event foreign keys', () => {
+    const db = open()
+    expect(db.schemaVersion()).toBe(3)
+    expect(db.integrityCheck()).toEqual(['ok'])
+    expect(() => db.openEvent('invalid', 'warning', new Date().toISOString(), 'orphan', 999_999)).toThrow()
+  })
+
+  it('creates and validates a consistent online backup', async () => {
+    const db = open()
+    db.insertSample(makeSample(new Date().toISOString()))
+    const backupPath = join(dir, 'backup.db')
+    await db.backup(backupPath)
+    expect(HeatshieldDatabase.validateBackup(backupPath)).toEqual({ schemaVersion: 3 })
+  })
 })

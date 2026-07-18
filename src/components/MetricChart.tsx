@@ -1,8 +1,11 @@
-import { useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import { Maximize2, X } from 'lucide-react'
 import type { AlertType } from '../../shared/alertRules'
 import type { Sample, Settings } from '../../shared/types'
 import { buildYAxis, fitViewBox, type YAxisOptions } from '../../shared/chartAxis'
 import { formatDateTime, formatNumber } from '../lib/format'
+import { useDialogFocus } from '../lib/useDialogFocus'
 import { AlertExplainerModal, MarkerDetailModal, type ChartMarkerDetail } from './ExplainerModal'
 
 type NumericSampleKey = 'down_mbps' | 'up_mbps' | 'latency_ms' | 'drop_rate' | 'power_watts'
@@ -13,7 +16,56 @@ interface Series {
   color: string
 }
 
-export function MetricChart({
+interface MetricChartProps {
+  title: string
+  unit: string
+  samples: Sample[]
+  series: Series[]
+  threshold?: number
+  markers?: Array<{ timestamp: string; label: string; kind?: 'shutdown' | 'throttle'; detail?: ChartMarkerDetail }>
+  yAxis?: YAxisOptions
+  alertType?: AlertType
+  settings?: Settings
+}
+
+export function MetricChart(props: MetricChartProps): React.JSX.Element {
+  const [expanded, setExpanded] = useState(false)
+  const expandButtonRef = useRef<HTMLButtonElement>(null)
+  const closeExpanded = (): void => {
+    setExpanded(false)
+    requestAnimationFrame(() => expandButtonRef.current?.focus())
+  }
+
+  return (
+    <>
+      <MetricChartView {...props} onExpand={() => setExpanded(true)} expandButtonRef={expandButtonRef} obscured={expanded} />
+      {expanded && <ExpandedMetricChart {...props} onClose={closeExpanded} />}
+    </>
+  )
+}
+
+function ExpandedMetricChart({ onClose, ...props }: MetricChartProps & { onClose: () => void }): React.JSX.Element {
+  const dialogRef = useDialogFocus<HTMLDivElement>(onClose)
+
+  return createPortal(
+    <div className="modal-backdrop chart-expand-backdrop" onClick={onClose}>
+      <div
+        ref={dialogRef}
+        className="chart-expand-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Expanded ${props.title} chart`}
+        tabIndex={-1}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <MetricChartView {...props} expanded onClose={onClose} />
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+function MetricChartView({
   title,
   unit,
   samples,
@@ -22,22 +74,18 @@ export function MetricChart({
   markers,
   yAxis,
   alertType,
-  settings
-}: {
-  title: string
-  unit: string
-  samples: Sample[]
-  series: Series[]
-  threshold?: number
-  // All markers share the speed-test triangle shape; `kind` colors thermal
-  // events (red shutdown / orange throttle). `detail` makes a marker
-  // clickable, opening the persisted record behind it.
-  markers?: Array<{ timestamp: string; label: string; kind?: 'shutdown' | 'throttle'; detail?: ChartMarkerDetail }>
-  yAxis?: YAxisOptions
-  // When set (with settings), the "ALERT n" threshold label becomes clickable
-  // and explains the matching rule from shared/alertRules.ts.
-  alertType?: AlertType
-  settings?: Settings
+  settings,
+  expanded = false,
+  obscured = false,
+  onExpand,
+  onClose,
+  expandButtonRef
+}: MetricChartProps & {
+  expanded?: boolean
+  obscured?: boolean
+  onExpand?: () => void
+  onClose?: () => void
+  expandButtonRef?: RefObject<HTMLButtonElement | null>
 }): React.JSX.Element {
   const width = 560
   const height = 170
@@ -154,7 +202,7 @@ export function MetricChart({
       : []
   const empty = metricValues.length === 0
   return (
-    <article className="panel chart-panel">
+    <article className={`panel chart-panel ${expanded ? 'expanded' : ''}`} inert={obscured || undefined}>
       <div className="panel-header">
         <div>
           <h2>{title}</h2>
@@ -164,19 +212,30 @@ export function MetricChart({
             ))}
           </div>
         </div>
-        <div className="chart-latest">
-          {series.map((item) => {
-            const peak = peakFor(samples, item.key)
-            return (
-              <span className="chart-latest-item" key={item.key}>
-                <strong style={{ color: item.color }}>{formatNumber(latest?.[item.key], digitsFor(item.key), unitSuffix)}</strong>
-                {peak !== null && <small className="chart-peak-badge">▲ {formatNumber(peak, digitsFor(item.key))}</small>}
-              </span>
-            )
-          })}
+        <div className="chart-panel-actions">
+          <div className="chart-latest">
+            {series.map((item) => {
+              const peak = peakFor(samples, item.key)
+              return (
+                <span className="chart-latest-item" key={item.key}>
+                  <strong style={{ color: item.color }}>{formatNumber(latest?.[item.key], digitsFor(item.key), unitSuffix)}</strong>
+                  {peak !== null && <small className="chart-peak-badge">▲ {formatNumber(peak, digitsFor(item.key))}</small>}
+                </span>
+              )
+            })}
+          </div>
+          <button
+            ref={expandButtonRef}
+            type="button"
+            className="chart-expand-button"
+            onClick={expanded ? onClose : onExpand}
+            aria-label={expanded ? `Close expanded ${title} chart` : `Expand ${title} chart`}
+          >
+            {expanded ? <X size={15} /> : <Maximize2 size={14} />}
+          </button>
         </div>
       </div>
-      <div className="chart-wrap">
+      <div className={`chart-wrap ${expanded ? '' : 'expandable'}`} onClick={expanded ? undefined : onExpand}>
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
@@ -203,7 +262,10 @@ export function MetricChart({
           {threshold !== undefined && threshold <= max && (
             <g
               className={alertExplainable ? 'threshold-group clickable' : 'threshold-group'}
-              onClick={alertExplainable ? () => setAlertOpen(true) : undefined}
+              onClick={alertExplainable ? (event) => {
+                event.stopPropagation()
+                setAlertOpen(true)
+              } : undefined}
             >
               <line
                 x1={pad.left}
@@ -257,7 +319,10 @@ export function MetricChart({
                 <g
                   key={`${marker.timestamp}-${index}`}
                   className={`chart-marker${marker.kind ? ` ${marker.kind}` : ''}${detail ? ' clickable' : ''}`}
-                  onClick={detail ? () => setMarkerDetail(detail) : undefined}
+                  onClick={detail ? (event) => {
+                    event.stopPropagation()
+                    setMarkerDetail(detail)
+                  } : undefined}
                 >
                   {detail && <rect className="marker-hit" x={x - 7} y={pad.top - 2} width={14} height={12} />}
                   <path d={`M ${x - 4} ${pad.top} L ${x + 4} ${pad.top} L ${x} ${pad.top + 6} Z`} />
@@ -347,10 +412,12 @@ function digitsFor(key: NumericSampleKey): number {
 }
 
 function formatAxisTime(time: number): string {
-  return new Intl.DateTimeFormat(undefined, {
+  return `${new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit'
-  }).format(new Date(time))
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'UTC'
+  }).format(new Date(time))}Z`
 }

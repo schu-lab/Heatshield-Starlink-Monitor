@@ -33,7 +33,6 @@ export function StatusSidebar({
   const [openMetric, setOpenMetric] = useState<MetricId | null>(null)
   const [breakdownOpen, setBreakdownOpen] = useState(false)
   const score = health?.score ?? 0
-  const penalties = health?.penalties ?? []
   const thermalLabels = ['Nominal', 'Warning', 'Throttled', 'Shutdown']
   const thermal = sample ? thermalLabels[sample.thermal_state] : 'Unknown'
   const aboveLatencyThreshold =

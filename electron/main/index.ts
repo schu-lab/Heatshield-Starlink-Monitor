@@ -1,25 +1,41 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { join } from 'node:path'
-import { writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { copyFile, readFile, rm, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { samplesToCsv } from '../../shared/csv'
+import { summarizeDowntime } from '../../shared/downtime'
+import { summarizeRecovery } from '../../shared/incidents'
 import { parseObstructionMap } from '../../shared/insights'
 import { buildHealthReportData, renderHealthReportHtml } from '../../shared/report'
 import { computeLiveHealthScore } from '../../shared/score'
+import { scrubHome, scrubIdentifiers } from '../../shared/redact'
 import {
   RANGE_MS,
+  isRangeKey,
+  isViewerRangeKey,
   type ApiStatus,
   type DashboardData,
   type DebugDiagnostics,
   type DebugInfo,
   type RangeKey,
+  type Sample,
   type Settings,
   type SkySnapshot,
   type StoredSample,
   type ViewerRangeKey
 } from '../../shared/types'
 import { validateHost, parsePingOutput } from '../../shared/diagnostics'
+import {
+  booleanSchema,
+  parseIncidentWindow,
+  parsePage,
+  parsePageSize,
+  positiveIdSchema,
+  sessionNameSchema,
+  settingsSchema,
+  validationMessage
+} from '../../shared/validation'
 import { ApiServer, type ApiDataSource } from './apiServer'
 import { HeatshieldDatabase } from './database'
 import { DiagnosticsService, PING_COUNT } from './diagnostics'
@@ -27,6 +43,7 @@ import { MonitorService } from './monitor'
 import { SkyService } from './sky'
 import { SpeedTestEngine } from './speedtest'
 import { TrayController } from './tray'
+import { logger } from './logger'
 
 let database: HeatshieldDatabase
 let monitor: MonitorService
@@ -39,6 +56,32 @@ let apiError: string | null = null
 let mainWindow: BrowserWindow | null = null
 
 const APP_ICON = join(__dirname, '../../resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
+const E2E_MODE = process.env.HEATSHIELD_E2E === '1'
+
+// Hosted CI has no route to a Starlink dish. Give E2E runs one deterministic
+// persisted sample and keep the live collector stopped so UI assertions never
+// depend on the developer's LAN or on connection-failure timing.
+function seedE2eSample(): void {
+  if (!E2E_MODE || database.latestSample()) return
+  const sample: Sample = {
+    timestamp: new Date().toISOString(),
+    reachable: true,
+    dish_state: 'CONNECTED',
+    uptime_seconds: 14 * 60 * 60,
+    down_mbps: 0.3,
+    up_mbps: 0.1,
+    latency_ms: 31,
+    drop_rate: 3,
+    obstruction_pct: 8,
+    power_watts: 21,
+    temperature_celsius: null,
+    thermal_state: 0,
+    thermal_flags: {},
+    flags: {},
+    raw: { source: 'heatshield_e2e_fixture' }
+  }
+  database.insertSample(sample)
+}
 
 function showMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -50,7 +93,7 @@ function showMainWindow(): void {
   mainWindow.focus()
 }
 
-function createWindow(): void {
+function createWindow(showWhenReady = true): void {
   const window = new BrowserWindow({
     width: 1500,
     height: 980,
@@ -70,7 +113,7 @@ function createWindow(): void {
   })
 
   mainWindow = window
-  window.on('ready-to-show', () => window.show())
+  if (showWhenReady) window.on('ready-to-show', () => window.show())
 
   // A dead renderer otherwise leaves a permanently blank window while the
   // collector keeps running in the main process. Reload to recover, but stop
@@ -83,7 +126,7 @@ function createWindow(): void {
     rapidCrashes = now - lastCrashAt < 30_000 ? rapidCrashes + 1 : 1
     lastCrashAt = now
     const crashLooping = rapidCrashes > 3
-    console.error(
+    logger.error(
       `Renderer process gone (reason: ${details.reason}, exit code: ${details.exitCode}); ` +
         (crashLooping ? 'crash loop detected, not reloading' : 'reloading window')
     )
@@ -91,8 +134,19 @@ function createWindow(): void {
   })
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
+    try {
+      const external = new URL(url)
+      if (external.protocol === 'https:' && !external.username && !external.password) void shell.openExternal(external.toString())
+    } catch {
+      logger.warn('Blocked malformed external URL', url)
+    }
     return { action: 'deny' }
+  })
+  window.webContents.on('will-navigate', (event, url) => {
+    if (url !== window.webContents.getURL()) {
+      event.preventDefault()
+      logger.warn('Blocked renderer navigation', url)
+    }
   })
 
   if (is.dev && process.env.ELECTRON_RENDERER_URL) {
@@ -110,7 +164,9 @@ function buildDashboardPayload(range: RangeKey): DashboardData {
   // Live health: what is affecting the link right now (current sample +
   // open alerts). Windowed scoring stays in the PDF report.
   const health = computeLiveHealthScore({ current, settings, openEvents: database.openEvents() })
-  const since = new Date(Date.now() - RANGE_MS[range]).toISOString()
+  const nowMs = Date.now()
+  const since = new Date(nowMs - RANGE_MS[range]).toISOString()
+  const rangeEvents = database.eventsForRange(since, new Date(nowMs).toISOString())
   return {
     current,
     samples: slice.samples,
@@ -125,7 +181,9 @@ function buildDashboardPayload(range: RangeKey): DashboardData {
     speedTests: database.speedTestsSince(since),
     activeSession: database.activeSession(),
     health,
-    rangeEvents: database.eventsForRange(since, new Date().toISOString())
+    rangeEvents,
+    downtime: summarizeDowntime(rangeEvents, nowMs - RANGE_MS[range], nowMs),
+    recovery: summarizeRecovery(rangeEvents, nowMs - RANGE_MS[range], nowMs)
   }
 }
 
@@ -176,12 +234,12 @@ function buildSkySnapshot(): Promise<SkySnapshot> {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('dashboard:get', (_event, range: RangeKey) => buildDashboardPayload(range))
-  ipcMain.handle('session:start', (_event, name: string) => database.startSession(String(name ?? '')))
+  ipcMain.handle('dashboard:get', (_event, range: unknown) => buildDashboardPayload(isRangeKey(range) ? range : '24h'))
+  ipcMain.handle('session:start', (_event, name: unknown) => database.startSession(parseInput(sessionNameSchema, name)))
   ipcMain.handle('session:stop', () => database.stopSession())
   ipcMain.handle('session:list', () => database.listSessions())
-  ipcMain.handle('session:export-pdf', async (_event, sessionId: number) => {
-    const session = database.getSession(Number(sessionId))
+  ipcMain.handle('session:export-pdf', async (_event, sessionId: unknown) => {
+    const session = database.getSession(parseInput(positiveIdSchema, sessionId))
     if (!session) throw new Error('Session not found')
     const generatedAt = new Date()
     const until = session.ended_at ?? generatedAt.toISOString()
@@ -247,22 +305,29 @@ function registerIpc(): void {
   })
   ipcMain.handle('diag:cancel', () => diagnostics.cancelAll())
   ipcMain.handle('settings:get', () => database.getSettings())
-  ipcMain.handle('settings:save', async (_event, settings: Settings) => {
+  ipcMain.handle('settings:save', async (_event, input: unknown) => {
+    const settings = parseInput(settingsSchema, input)
     const previous = database.getSettings()
     const wasRunning = monitor.isRunning()
     const saved = database.saveSettings(settings)
     if (wasRunning && collectorSettingsChanged(previous, saved)) monitor.restart()
     if (apiSettingsChanged(previous, saved)) await syncApiServer()
+    if (previous.launchOnLogin !== saved.launchOnLogin) syncLoginItem(saved)
     return saved
   })
-  ipcMain.handle('monitor:set-running', (_event, running: boolean) => {
+  ipcMain.handle('monitor:set-running', (_event, input: unknown) => {
+    const running = parseInput(booleanSchema, input)
     if (running) monitor.start()
     else monitor.stop()
     return monitor.isRunning()
   })
-  ipcMain.handle('samples:list', (_event, range: ViewerRangeKey, page: number, pageSize: number) => {
-    const safeRange: ViewerRangeKey = ['6h', '24h', '3d', '7d', 'all'].includes(range) ? range : 'all'
-    return database.samplePage(safeRange, page, pageSize)
+  ipcMain.handle('samples:list', (_event, range: unknown, page: unknown, pageSize: unknown) => {
+    const safeRange: ViewerRangeKey = isViewerRangeKey(range) ? range : 'all'
+    return database.samplePage(safeRange, parsePage(page), parsePageSize(pageSize))
+  })
+  ipcMain.handle('incident:get', (_event, startIso: unknown, endIso: unknown) => {
+    const { start, end } = parseIncidentWindow(startIso, endIso)
+    return { samples: database.leanSamplesBetween(start, end), events: database.eventsForRange(start, end) }
   })
   ipcMain.handle('insights:get', async () => {
     try {
@@ -290,21 +355,25 @@ function registerIpc(): void {
     window?.webContents.openDevTools({ mode: 'detach' })
   })
   ipcMain.handle('debug:reveal-db', () => shell.showItemInFolder(database.path))
+  ipcMain.handle('database:backup', () => backupDatabase())
+  ipcMain.handle('database:restore', () => restoreDatabase())
+  ipcMain.handle('debug:export-bundle', () => exportDiagnosticBundle())
   ipcMain.handle('sky:get', () => buildSkySnapshot())
-  ipcMain.handle('csv:export', async (_event, range: RangeKey) => {
+  ipcMain.handle('csv:export', async (_event, range: unknown) => {
+    const safeRange: RangeKey = isRangeKey(range) ? range : '24h'
     const result = await dialog.showSaveDialog({
       title: 'Export Heatshield samples',
-      defaultPath: `heatshield-${range}-${new Date().toISOString().slice(0, 10)}.csv`,
+      defaultPath: `heatshield-${safeRange}-${new Date().toISOString().slice(0, 10)}.csv`,
       filters: [{ name: 'CSV file', extensions: ['csv'] }]
     })
     if (result.canceled || !result.filePath) return { canceled: true }
-    const since = new Date(Date.now() - RANGE_MS[range]).toISOString()
+    const since = new Date(Date.now() - RANGE_MS[safeRange]).toISOString()
     const samples = database.samplesSince(since)
     await writeFile(result.filePath, samplesToCsv(samples), 'utf8')
     return { canceled: false, path: result.filePath, rows: samples.length }
   })
-  ipcMain.handle('report:export-pdf', async (_event, range: RangeKey) => {
-    const safeRange: RangeKey = ['6h', '24h', '3d', '7d'].includes(range) ? range : '24h'
+  ipcMain.handle('report:export-pdf', async (_event, range: unknown) => {
+    const safeRange: RangeKey = isRangeKey(range) ? range : '24h'
     const result = await dialog.showSaveDialog({
       title: 'Export Heatshield health report',
       defaultPath: `heatshield-health-report-${safeRange}-${new Date().toISOString().slice(0, 10)}.pdf`,
@@ -318,6 +387,7 @@ function registerIpc(): void {
     const settings = database.getSettings()
     const samples = database.samplesSince(since)
     const events = database.eventsForRange(since, until)
+    const obstructionMap = await reportObstructionMap()
     const report = buildHealthReportData({
       windowLabel: safeRange,
       windowStartMs: generatedAt.getTime() - RANGE_MS[safeRange],
@@ -325,12 +395,21 @@ function registerIpc(): void {
       samples,
       events,
       settings,
-      current: database.latestSample()
+      current: database.latestSample(),
+      obstructionMap
     })
     const pdf = await renderPdf(renderHealthReportHtml(report))
     await writeFile(result.filePath, pdf)
     return { canceled: false, path: result.filePath, findings: report.findings.length, samples: report.stats.sampleCount }
   })
+}
+
+async function reportObstructionMap(): Promise<ReturnType<typeof parseObstructionMap>> {
+  try {
+    return parseObstructionMap(await monitor.getObstructionMap())
+  } catch {
+    return null
+  }
 }
 
 function broadcast(channel: string, payload: unknown): void {
@@ -349,6 +428,103 @@ function assertValidHost(host: string): string {
   return String(host).trim()
 }
 
+function parseInput<T>(schema: { parse(value: unknown): T }, value: unknown): T {
+  try {
+    return schema.parse(value)
+  } catch (error) {
+    throw new Error(`Invalid request: ${validationMessage(error)}`)
+  }
+}
+
+async function backupDatabase(): Promise<{ canceled: boolean; path?: string }> {
+  const date = new Date().toISOString().slice(0, 10)
+  const result = await dialog.showSaveDialog({
+    title: 'Back up Heatshield database',
+    defaultPath: `heatshield-backup-${date}.db`,
+    filters: [{ name: 'Heatshield database', extensions: ['db'] }]
+  })
+  if (result.canceled || !result.filePath) return { canceled: true }
+  if (resolve(result.filePath) === resolve(database.path)) throw new Error('Choose a location other than the active database')
+  await database.backup(result.filePath)
+  logger.info('Database backup created', result.filePath)
+  return { canceled: false, path: result.filePath }
+}
+
+async function restoreDatabase(): Promise<{ canceled: boolean; path?: string }> {
+  const result = await dialog.showOpenDialog({
+    title: 'Restore Heatshield database',
+    properties: ['openFile'],
+    filters: [{ name: 'Heatshield database', extensions: ['db'] }]
+  })
+  const source = result.filePaths[0]
+  if (result.canceled || !source) return { canceled: true }
+  if (resolve(source) === resolve(database.path)) throw new Error('The selected file is already the active database')
+  HeatshieldDatabase.validateBackup(source)
+
+  const safetyPath = `${database.path}.before-restore-${new Date().toISOString().replaceAll(':', '-').slice(0, 19)}.db`
+  await database.backup(safetyPath)
+  logger.info('Validated database restore; safety backup created', safetyPath)
+  monitor.stop()
+  diagnostics.cancelAll()
+  await apiServer.stop().catch((error: unknown) => logger.warn('API stop during restore failed', error))
+  database.close()
+
+  try {
+    await copyFile(source, database.path)
+    await Promise.all([rm(`${database.path}-wal`, { force: true }), rm(`${database.path}-shm`, { force: true })])
+  } catch (error) {
+    logger.error('Database restore failed; restoring safety backup', error)
+    await copyFile(safetyPath, database.path)
+    app.relaunch()
+    app.exit(1)
+    throw error
+  }
+
+  logger.info('Database restored successfully; restarting Heatshield')
+  app.relaunch()
+  app.exit(0)
+  return { canceled: false, path: source }
+}
+
+async function exportDiagnosticBundle(): Promise<{ canceled: boolean; path?: string }> {
+  const result = await dialog.showSaveDialog({
+    title: 'Export redacted diagnostic bundle',
+    defaultPath: `heatshield-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
+    filters: [{ name: 'JSON diagnostic bundle', extensions: ['json'] }]
+  })
+  if (result.canceled || !result.filePath) return { canceled: true }
+
+  const logPath = logger.transports.file.getFile().path
+  const logText = await readFile(logPath, 'utf8').catch(() => '')
+  const settings = database.getSettings()
+  const currentSample = database.latestSample()
+  const bundle = scrubIdentifiers({
+    generatedAt: new Date().toISOString(),
+    debug: scrubPaths(buildDebugInfo()),
+    diagnostics: buildDebugDiagnostics(),
+    settings: {
+      ...settings,
+      apiToken: settings.apiToken ? '***' : '',
+      manualLatitude: null,
+      manualLongitude: null
+    },
+    currentSample: currentSample ? { ...currentSample, latitude: null, longitude: null } : null,
+    logs: scrubHome(logText.slice(-512 * 1024))
+  })
+  await writeFile(result.filePath, JSON.stringify(bundle, null, 2), 'utf8')
+  logger.info('Redacted diagnostic bundle exported', result.filePath)
+  return { canceled: false, path: result.filePath }
+}
+
+function scrubPaths(info: DebugInfo): DebugInfo {
+  return {
+    ...info,
+    userDataPath: scrubHome(info.userDataPath),
+    dbPath: scrubHome(info.dbPath),
+    logPath: scrubHome(info.logPath)
+  }
+}
+
 function collectorSettingsChanged(previous: Settings, next: Settings): boolean {
   return (
     previous.dishHost !== next.dishHost ||
@@ -363,6 +539,24 @@ function apiSettingsChanged(previous: Settings, next: Settings): boolean {
     previous.apiPort !== next.apiPort ||
     previous.apiToken !== next.apiToken
   )
+}
+
+// Login-item registration is Windows/macOS only, and only meaningful for the
+// packaged app — in dev it would register the bare Electron binary. Re-synced
+// on every launch so a moved or renamed install self-heals.
+function syncLoginItem(settings: Settings): void {
+  if (!app.isPackaged || process.platform === 'linux') return
+  app.setLoginItemSettings({
+    openAtLogin: settings.launchOnLogin,
+    // macOS hides via the login-item flag; Windows via our own CLI argument.
+    openAsHidden: true,
+    args: ['--hidden']
+  })
+}
+
+function wasLaunchedHidden(): boolean {
+  if (process.argv.includes('--hidden')) return true
+  return process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAsHidden === true
 }
 
 // The read-only source handed to the HTTP server. Settings carried in the
@@ -407,7 +601,7 @@ async function syncApiServer(): Promise<void> {
     await apiServer.start(settings.apiPort, settings.apiToken)
   } catch (error) {
     apiError = error instanceof Error ? error.message : String(error)
-    console.error(`Heatshield API failed to start on 127.0.0.1:${settings.apiPort}:`, apiError)
+    logger.error(`Heatshield API failed to start on 127.0.0.1:${settings.apiPort}:`, apiError)
   }
 }
 
@@ -435,7 +629,7 @@ function buildDebugInfo(): DebugInfo {
     isDev: is.dev,
     userDataPath: app.getPath('userData'),
     dbPath: database.path,
-    logPath: app.getPath('logs'),
+    logPath: logger.transports.file.getFile().path,
     processUptimeSeconds: process.uptime(),
     memoryRssBytes: process.memoryUsage().rss
   }
@@ -469,8 +663,10 @@ async function renderPdf(html: string): Promise<Buffer> {
 }
 
 // Two instances would run two collectors against the same database; the
-// second launch hands off to the first and exits.
-if (!app.requestSingleInstanceLock()) {
+// second launch hands off to the first and exits. Isolated packaged smoke
+// tests opt out explicitly and always use a temporary user-data directory.
+const hasSingleInstanceLock = E2E_MODE || app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', () => showMainWindow())
@@ -479,6 +675,7 @@ if (!app.requestSingleInstanceLock()) {
     electronApp.setAppUserModelId('local.heatshield.monitor')
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
     database = new HeatshieldDatabase(join(app.getPath('userData'), 'heatshield.db'))
+    seedE2eSample()
     monitor = new MonitorService(database)
     speedTest = new SpeedTestEngine()
     diagnostics = new DiagnosticsService()
@@ -486,10 +683,25 @@ if (!app.requestSingleInstanceLock()) {
     tray = new TrayController(database, monitor, showMainWindow)
     apiServer = new ApiServer(apiSource)
     registerIpc()
-    createWindow()
+    const smokeMarker = process.env.HEATSHIELD_SMOKE_MARKER
+    if (smokeMarker) {
+      createWindow(false)
+      mainWindow?.webContents.once('did-finish-load', () => {
+        void writeFile(
+          smokeMarker,
+          JSON.stringify({ title: mainWindow?.getTitle(), schemaVersion: database.schemaVersion() }),
+          'utf8'
+        ).finally(() => app.quit())
+      })
+      return
+    }
+    // A login-item launch starts in the tray only; the collector runs either
+    // way, and the window appears on demand from the tray or a second launch.
+    if (!wasLaunchedHidden()) createWindow()
     tray.init()
-    monitor.start()
+    if (!E2E_MODE) monitor.start()
     void syncApiServer()
+    syncLoginItem(database.getSettings())
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -17,7 +17,7 @@ export function RawFlags({ sample }: { sample: StoredSample | null }): React.JSX
         {flags.map(([key, value]) => (
           <div className="flag-row" key={key}>
             <code title={key}>{key}</code>
-            <span className={Boolean(value) ? 'flag-on' : 'flag-off'}>{String(value)}</span>
+            <span className={value ? 'flag-on' : 'flag-off'}>{String(value)}</span>
           </div>
         ))}
       </div>

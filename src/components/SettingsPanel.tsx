@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
+import { DatabaseBackup, DatabaseZap, X } from 'lucide-react'
 import type { ApiStatus, Settings } from '../../shared/types'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 export function SettingsPanel({
   settings,
@@ -14,6 +15,9 @@ export function SettingsPanel({
   const [form, setForm] = useState(settings)
   const [saving, setSaving] = useState(false)
   const [apiStatus, setApiStatus] = useState<ApiStatus | null>(null)
+  const [databaseBusy, setDatabaseBusy] = useState<'backup' | 'restore' | null>(null)
+  const [databaseMessage, setDatabaseMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
+  const dialogRef = useDialogFocus<HTMLFormElement>(onClose)
   const set = <K extends keyof Settings>(key: K, value: Settings[K]): void => setForm((current) => ({ ...current, [key]: value }))
 
   useEffect(() => {
@@ -30,9 +34,39 @@ export function SettingsPanel({
     }
   }
 
+  const backup = async (): Promise<void> => {
+    if (databaseBusy) return
+    setDatabaseBusy('backup')
+    setDatabaseMessage(null)
+    try {
+      const result = await window.heatshield.backupDatabase()
+      if (!result.canceled) {
+        setDatabaseMessage({ tone: 'success', text: `Backup created at ${result.path}` })
+      }
+    } catch (error) {
+      setDatabaseMessage({ tone: 'error', text: databaseError(error, 'Could not create the database backup') })
+    } finally {
+      setDatabaseBusy(null)
+    }
+  }
+
+  const restore = async (): Promise<void> => {
+    if (databaseBusy) return
+    if (!window.confirm('Restore a database backup? Heatshield will preserve the current database and restart.')) return
+    setDatabaseBusy('restore')
+    setDatabaseMessage(null)
+    try {
+      await window.heatshield.restoreDatabase()
+    } catch (error) {
+      setDatabaseMessage({ tone: 'error', text: databaseError(error, 'Could not restore the database') })
+    } finally {
+      setDatabaseBusy(null)
+    }
+  }
+
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <form className="settings-panel" onSubmit={(event) => void submit(event)}>
+      <form ref={dialogRef} className="settings-panel" role="dialog" aria-modal="true" aria-label="Heatshield settings" tabIndex={-1} onSubmit={(event) => void submit(event)}>
         <div className="settings-header">
           <div><div className="eyebrow">LOCAL COLLECTOR</div><h2>Heatshield settings</h2></div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close settings"><X size={18} /></button>
@@ -55,6 +89,13 @@ export function SettingsPanel({
         <label className="toggle-field compact">
           <span><strong>Notify when alerts close</strong><small>Opening critical alerts always produces one notification</small></span>
           <input type="checkbox" checked={form.notifyOnClose} onChange={(event) => set('notifyOnClose', event.target.checked)} />
+        </label>
+        <label className="toggle-field compact">
+          <span>
+            <strong>Launch at login, minimized to tray</strong>
+            <small>Keeps collection running without remembering to open the app · Windows and macOS, packaged builds only</small>
+          </span>
+          <input type="checkbox" checked={form.launchOnLogin} onChange={(event) => set('launchOnLogin', event.target.checked)} />
         </label>
         <label className="toggle-field compact">
           <span><strong>Local HTTP API</strong><small>Read-only telemetry on 127.0.0.1 for scripts and dashboards (Grafana, Home Assistant)</small></span>
@@ -81,10 +122,28 @@ export function SettingsPanel({
           </div>
         )}
         <div className="settings-note">
+          <strong>Database safety</strong>
+          <p>Create a consistent SQLite backup while collection is running, or restore a validated Heatshield backup. Restore always preserves a safety copy of the current database and restarts the app.</p>
+          <div className="settings-actions database-actions">
+            <button type="button" className="button secondary" disabled={databaseBusy !== null} onClick={() => void backup()}>
+              <DatabaseBackup size={15} /> {databaseBusy === 'backup' ? 'Backing up…' : 'Back up database'}
+            </button>
+            <button type="button" className="button secondary" disabled={databaseBusy !== null} onClick={() => void restore()}>
+              <DatabaseZap size={15} /> {databaseBusy === 'restore' ? 'Validating…' : 'Restore database'}
+            </button>
+          </div>
+          {databaseMessage && (
+            <div className={`database-message ${databaseMessage.tone}`} role={databaseMessage.tone === 'error' ? 'alert' : 'status'}>
+              {databaseMessage.text}
+            </div>
+          )}
+        </div>
+        <div className="settings-note">
           Dish host, port, or polling changes restart the read-only collector. Heatshield only issues read-only
           queries (status, history, obstruction map, location) and never sends reboot, stow, or account commands.
-          Dish GPS requires enabling “Allow access on local network” in the Starlink app (Advanced → Debug data).
-          Manual coordinates feed the satellite sky view while dish GPS is locked; live GPS overrides them.
+          Newer Starlink firmware no longer exposes dish GPS on many Mini units, so manual coordinates are the
+          normal way to position the satellite sky view. If your dish does answer location requests, the live
+          fix overrides them automatically.
         </div>
         <div className="settings-actions">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
@@ -139,5 +198,11 @@ function NumberInput({
   step?: string
 }): React.JSX.Element {
   return <input type="number" value={value} min={min} max={max} step={step} onChange={(event) => onChange(Number(event.target.value))} />
+}
+
+function databaseError(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const detail = message.replace(/^Error invoking remote method '[^']+':\s*/i, '').trim()
+  return detail && detail !== '[object Object]' ? detail : fallback
 }
 

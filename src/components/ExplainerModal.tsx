@@ -10,6 +10,7 @@ import {
 import type { EventRecord, Settings, StoredSpeedTest } from '../../shared/types'
 import { formatDateTime, formatDuration, formatNumber } from '../lib/format'
 import { METRIC_EXPLAINERS, type MetricId } from '../lib/explainers'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 // What a clicked chart marker opens: the persisted record behind the flag.
 export type ChartMarkerDetail =
@@ -236,14 +237,18 @@ function ExplainerShell({
   onClose: () => void
   children: React.ReactNode
 }): React.JSX.Element {
+  const dialogRef = useDialogFocus<HTMLDivElement>(onClose)
   // Portal to <body>: these modals open from inside the sidebar (a sticky
   // stacking context) and chart panels, where a fixed backdrop would paint
   // beneath later positioned elements — the charts drew on top of the dialog.
   return createPortal(
     <div className="modal-backdrop explainer-backdrop" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="explainer-panel"
         role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         aria-label={`${title} explanation`}
         onClick={(event) => event.stopPropagation()}
       >

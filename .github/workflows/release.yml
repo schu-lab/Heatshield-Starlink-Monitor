@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+          - os: ubuntu-latest
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CSC_LINK: ${{ matrix.platform == 'windows' && secrets.WINDOWS_CSC_LINK || matrix.platform == 'macos' && secrets.MACOS_CSC_LINK || '' }}
+      CSC_KEY_PASSWORD: ${{ matrix.platform == 'windows' && secrets.WINDOWS_CSC_KEY_PASSWORD || matrix.platform == 'macos' && secrets.MACOS_CSC_KEY_PASSWORD || '' }}
+      APPLE_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+      APPLE_TEAM_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
+      RELEASE_PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - name: Verify release tag
+        run: node scripts/verify-release-tag.mjs
+      - name: Verify signing configuration
+        run: node scripts/verify-release-signing.mjs
+      - run: npm ci
+      - run: npm run check
+      - name: Electron E2E release gate
+        if: runner.os != 'Linux'
+        run: npm run test:e2e
+      - name: Electron E2E release gate (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run test:e2e
+      - name: Package release
+        if: matrix.platform != 'macos'
+        run: npm run dist -- --publish never
+      - name: Package, sign, and notarize macOS release
+        if: matrix.platform == 'macos'
+        run: npm run dist -- --publish never --config.mac.notarize=true
+      - name: Packaged release smoke test
+        if: runner.os != 'Linux'
+        run: node scripts/test-packaged.mjs dist
+      - name: Packaged release smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum node scripts/test-packaged.mjs dist
+      - run: node scripts/create-release-metadata.mjs
+      - name: Stage release folder
+        run: node scripts/stage-release.mjs
+      - name: Verify staged release
+        run: npm run release:verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heatshield-${{ matrix.platform }}
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: release
+          merge-multiple: true
+      - name: Upload combined release folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: heatshield-${{ github.ref_name }}-all-platforms
+          path: release/
+          if-no-files-found: error
+      - name: Determine release channel
+        id: channel
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            echo "prerelease=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "prerelease=false" >> "${GITHUB_OUTPUT}"
+          fi
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEATSHIELD_PRERELEASE: ${{ steps.channel.outputs.prerelease }}
+        shell: bash
+        run: |
+          release_flags=()
+          if [[ "${HEATSHIELD_PRERELEASE}" == "true" ]]; then
+            release_flags+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --generate-notes \
+            --title "Heatshield ${GITHUB_REF_NAME}" \
+            "${release_flags[@]}" \
+            release/*/*/*

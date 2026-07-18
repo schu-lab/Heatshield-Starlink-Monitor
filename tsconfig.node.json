@@ -7,8 +7,10 @@
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "skipLibCheck": true,
     "types": ["node", "electron-vite/node"]
   },
-  "include": ["electron.vite.config.ts", "electron/**/*.ts", "shared/**/*.ts", "tests/**/*.ts"]
+  "include": ["*.config.ts", "electron/**/*.ts", "shared/**/*.ts", "tests/**/*.ts"]
 }

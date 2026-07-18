@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Gauge as GaugeIcon, RotateCcw, X } from 'lucide-react'
 import type { SpeedTestProgress, SpeedTestResult } from '../../shared/types'
 import { formatNumber } from '../lib/format'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 const PHASE_LABELS: Record<SpeedTestProgress['phase'], string> = {
   latency: 'Measuring latency…',
@@ -75,6 +76,7 @@ export function SpeedTestModal({ onClose }: { onClose: () => void }): React.JSX.
     if (running) void window.heatshield.cancelSpeedTest()
     onClose()
   }
+  const dialogRef = useDialogFocus<HTMLElement>(close)
 
   const failed = Boolean(result?.error)
   const done = Boolean(result && !result.error)
@@ -83,7 +85,7 @@ export function SpeedTestModal({ onClose }: { onClose: () => void }): React.JSX.
 
   return (
     <div className="modal-backdrop telemetry-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      <section className="speedtest-panel">
+      <section ref={dialogRef} className="speedtest-panel" role="dialog" aria-modal="true" aria-label="Speed test" tabIndex={-1}>
         <header className="insights-header speedtest-header">
           <div>
             <div className="eyebrow">LINK BENCHMARK</div>

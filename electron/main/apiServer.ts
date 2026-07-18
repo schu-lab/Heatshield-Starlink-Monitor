@@ -1,6 +1,11 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { RangeKey, ViewerRangeKey } from '../../shared/types'
+import {
+  isRangeKey,
+  isViewerRangeKey,
+  type RangeKey,
+  type ViewerRangeKey
+} from '../../shared/types'
 
 // A localhost-only, read-only HTTP front door onto the same data the renderer
 // sees over IPC. Nothing here mutates state: the collector, settings, and
@@ -8,9 +13,6 @@ import type { RangeKey, ViewerRangeKey } from '../../shared/types'
 // only — LAN exposure would leak telemetry (including dish GPS) and is
 // deliberately not offered. When a token is configured it is required on every
 // request via `Authorization: Bearer <token>`.
-
-const RANGE_KEYS: readonly RangeKey[] = ['6h', '24h', '3d', '7d']
-const VIEWER_RANGE_KEYS: readonly ViewerRangeKey[] = ['6h', '24h', '3d', '7d', 'all']
 
 // The data the API can read. Kept as a narrow callback surface so the server
 // never imports the database or monitor directly — that keeps routing pure and
@@ -93,12 +95,12 @@ export async function routeApiRequest(
 
 function parseRange(query: URLSearchParams, fallback: RangeKey = '24h'): RangeKey {
   const value = query.get('range')
-  return RANGE_KEYS.includes(value as RangeKey) ? (value as RangeKey) : fallback
+  return isRangeKey(value) ? value : fallback
 }
 
 function parseViewerRange(query: URLSearchParams, fallback: ViewerRangeKey = 'all'): ViewerRangeKey {
   const value = query.get('range')
-  return VIEWER_RANGE_KEYS.includes(value as ViewerRangeKey) ? (value as ViewerRangeKey) : fallback
+  return isViewerRangeKey(value) ? value : fallback
 }
 
 function intParam(value: string | null, fallback: number): number {

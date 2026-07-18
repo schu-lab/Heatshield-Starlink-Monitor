@@ -5,6 +5,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { downsampleForDashboard } from '../../shared/downsample'
 import { liveFlagsOf } from '../../shared/normalization'
 import { aggregateRibbon } from '../../shared/ribbon'
+import { logger } from './logger'
 import {
   DEFAULT_SETTINGS,
   RANGE_MS,
@@ -47,6 +48,7 @@ type LeanSampleRow = Omit<SampleRow, 'raw_json'>
 
 const LEAN_COLUMNS =
   'id, timestamp, reachable, dish_state, uptime_seconds, down_mbps, up_mbps, latency_ms, drop_rate, obstruction_pct, power_watts, thermal_state, thermal_flags_json'
+const LATEST_SCHEMA_VERSION = 3
 
 export class HeatshieldDatabase {
   private readonly db: Database.Database
@@ -56,14 +58,36 @@ export class HeatshieldDatabase {
     this.db = new Database(path)
     this.db.pragma('journal_mode = WAL')
     this.db.pragma('synchronous = NORMAL')
+    this.db.pragma('foreign_keys = ON')
     this.migrate()
+    this.assertIntegrity()
     this.trimLegacyHistoryPayloads()
     const purged = this.purgeLegacyDemoData()
-    if (purged > 0) console.info(`Removed ${purged} legacy demo samples from Heatshield`)
+    if (purged > 0) logger.info(`Removed ${purged} legacy demo samples from Heatshield`)
     this.compressLegacyRawPayloads()
   }
 
   private migrate(): void {
+    const migrations: Array<() => void> = [
+      () => this.createInitialSchema(),
+      () => this.addLocationColumns(),
+      () => this.addCompressedPayloadColumn()
+    ]
+    let version = Number(this.db.pragma('user_version', { simple: true }))
+    if (!Number.isInteger(version) || version < 0 || version > migrations.length) {
+      throw new Error(`Unsupported Heatshield database schema version: ${version}`)
+    }
+    while (version < migrations.length) {
+      const nextVersion = version + 1
+      this.db.transaction(() => {
+        migrations[version]()
+        this.db.pragma(`user_version = ${nextVersion}`)
+      })()
+      version = nextVersion
+    }
+  }
+
+  private createInitialSchema(): void {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS samples (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,12 +141,69 @@ export class HeatshieldDatabase {
         ended_at TEXT
       );
     `)
+  }
+
+  private addLocationColumns(): void {
     const sampleColumns = (this.db.pragma('table_info(samples)') as Array<{ name: string }>).map((column) => column.name)
     if (!sampleColumns.includes('latitude')) {
       this.db.exec('ALTER TABLE samples ADD COLUMN latitude REAL; ALTER TABLE samples ADD COLUMN longitude REAL;')
     }
+  }
+
+  private addCompressedPayloadColumn(): void {
+    const sampleColumns = (this.db.pragma('table_info(samples)') as Array<{ name: string }>).map((column) => column.name)
     if (!sampleColumns.includes('raw_gz')) {
       this.db.exec('ALTER TABLE samples ADD COLUMN raw_gz BLOB')
+    }
+  }
+
+  private assertIntegrity(): void {
+    const result = this.db.pragma('quick_check') as Array<{ quick_check: string }>
+    if (result.length !== 1 || result[0].quick_check !== 'ok') {
+      throw new Error(`Heatshield database integrity check failed: ${result.map((row) => row.quick_check).join('; ')}`)
+    }
+    const foreignKeyViolations = this.db.pragma('foreign_key_check') as unknown[]
+    if (foreignKeyViolations.length > 0) {
+      throw new Error(`Heatshield database contains ${foreignKeyViolations.length} foreign-key violations`)
+    }
+  }
+
+  schemaVersion(): number {
+    return Number(this.db.pragma('user_version', { simple: true }))
+  }
+
+  integrityCheck(): string[] {
+    return (this.db.pragma('integrity_check') as Array<{ integrity_check: string }>).map((row) => row.integrity_check)
+  }
+
+  backup(destination: string): Promise<void> {
+    mkdirSync(dirname(destination), { recursive: true })
+    return this.db.backup(destination).then(() => undefined)
+  }
+
+  static validateBackup(path: string): { schemaVersion: number } {
+    const candidate = new Database(path, { readonly: true, fileMustExist: true })
+    try {
+      candidate.pragma('foreign_keys = ON')
+      const integrity = candidate.pragma('quick_check') as Array<{ quick_check: string }>
+      if (integrity.length !== 1 || integrity[0].quick_check !== 'ok') {
+        throw new Error(`Database integrity check failed: ${integrity.map((row) => row.quick_check).join('; ')}`)
+      }
+      const tables = (candidate.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
+        ({ name }) => name
+      )
+      for (const required of ['samples', 'events', 'settings']) {
+        if (!tables.includes(required)) throw new Error(`Not a Heatshield database: missing ${required} table`)
+      }
+      const schemaVersion = Number(candidate.pragma('user_version', { simple: true }))
+      if (schemaVersion > LATEST_SCHEMA_VERSION) throw new Error(`Database schema ${schemaVersion} is newer than this app supports`)
+      const foreignKeyViolations = candidate.pragma('foreign_key_check') as unknown[]
+      if (foreignKeyViolations.length > 0) {
+        throw new Error(`Database contains ${foreignKeyViolations.length} foreign-key violations`)
+      }
+      return { schemaVersion }
+    } finally {
+      candidate.close()
     }
   }
 
@@ -291,6 +372,16 @@ export class HeatshieldDatabase {
     return rows.map(rowToSample)
   }
 
+  // Lean window fetch (no raw payload) for the incident forensics charts: the
+  // ±30 min window is small, so this isn't downsampled, but skipping raw_json
+  // keeps the gunzip cost and IPC payload down.
+  leanSamplesBetween(since: string, until: string): StoredSample[] {
+    const rows = this.db
+      .prepare(`SELECT ${LEAN_COLUMNS} FROM samples WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp ASC, id ASC`)
+      .all(since, until) as LeanSampleRow[]
+    return rows.map(rowToLeanSample)
+  }
+
   samplePage(range: ViewerRangeKey, page: number, pageSize: number, now = Date.now()): SamplePage {
     const safePage = Math.max(0, Math.floor(page))
     const safePageSize = Math.min(250, Math.max(10, Math.floor(pageSize)))
@@ -335,10 +426,11 @@ export class HeatshieldDatabase {
   }
 
   recentEvents(limit = 40): EventRecord[] {
-    return this.db.prepare('SELECT * FROM events ORDER BY started_at DESC LIMIT ?').all(limit) as EventRecord[]
+    const safeLimit = Math.min(500, Math.max(1, Math.floor(limit)))
+    return this.db.prepare('SELECT * FROM events ORDER BY started_at DESC LIMIT ?').all(safeLimit) as EventRecord[]
   }
 
-  eventsForRange(since: string, until: string, limit = 500): EventRecord[] {
+  eventsForRange(since: string, until: string): EventRecord[] {
     return this.db
       .prepare(
         `
@@ -346,10 +438,9 @@ export class HeatshieldDatabase {
         WHERE started_at <= ?
           AND (ended_at IS NULL OR ended_at >= ?)
         ORDER BY started_at ASC, id ASC
-        LIMIT ?
       `
       )
-      .all(until, since, limit) as EventRecord[]
+      .all(until, since) as EventRecord[]
   }
 
   openEvents(): EventRecord[] {
@@ -424,6 +515,10 @@ export class HeatshieldDatabase {
       )
       .get(cutoff) as { count: number }
     return {
+      schemaVersion: this.schemaVersion(),
+      integrityOk:
+        this.integrityCheck().every((result) => result === 'ok') &&
+        (this.db.pragma('foreign_key_check') as unknown[]).length === 0,
       fileBytes: sizeOf(this.path),
       walBytes: sizeOf(`${this.path}-wal`),
       sampleCount: (this.db.prepare('SELECT COUNT(*) AS count FROM samples').get() as { count: number }).count,
@@ -459,7 +554,7 @@ export class HeatshieldDatabase {
   }
 
   close(): void {
-    this.db.close()
+    if (this.db.open) this.db.close()
   }
 
   // One-time cleanup of rows written before ring-buffer trimming existed:
@@ -486,7 +581,7 @@ export class HeatshieldDatabase {
     const trimmed = trim()
     if (trimmed > 0) {
       this.db.exec('VACUUM')
-      console.info(`Trimmed stored history payloads from ${trimmed} samples and compacted the database`)
+      logger.info(`Trimmed stored history payloads from ${trimmed} samples and compacted the database`)
     }
   }
 
@@ -516,7 +611,7 @@ export class HeatshieldDatabase {
     compressAll()
     if (rows.length > 0) {
       this.db.exec('VACUUM')
-      console.info(`Compressed raw payloads for ${rows.length} samples and compacted the database`)
+      logger.info(`Compressed raw payloads for ${rows.length} samples and compacted the database`)
     }
   }
 
@@ -554,7 +649,8 @@ const DASHBOARD_BUCKETS = 450
 function trimRawForStorage(raw: unknown): unknown {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw
   if (!('history' in raw)) return raw
-  const { history: _history, ...rest } = raw as Record<string, unknown>
+  const rest = { ...(raw as Record<string, unknown>) }
+  delete rest.history
   return { ...rest, history: HISTORY_TRIM_MARKER }
 }
 
@@ -631,6 +727,7 @@ function sanitizeSettings(input: Partial<Settings>): Settings {
     ),
     retentionDays: clampNumber(input.retentionDays, 1, 3650, DEFAULT_SETTINGS.retentionDays),
     notifyOnClose: Boolean(input.notifyOnClose),
+    launchOnLogin: Boolean(input.launchOnLogin),
     manualLatitude: coordinateOrNull(input.manualLatitude, 90),
     manualLongitude: coordinateOrNull(input.manualLongitude, 180),
     apiEnabled: Boolean(input.apiEnabled),
