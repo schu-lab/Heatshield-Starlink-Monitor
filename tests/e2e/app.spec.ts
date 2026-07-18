@@ -99,9 +99,10 @@ test.describe.serial('Heatshield Electron application', () => {
   test('marks individual notifications unread and flags them from the context menu', async () => {
     await application.evaluate(async ({ app }) => {
       const { createRequire } = process.getBuiltinModule('node:module') as typeof import('node:module')
-      const localRequire = createRequire(`${process.cwd()}\\package.json`)
+      const { join } = process.getBuiltinModule('node:path') as typeof import('node:path')
+      const localRequire = createRequire(join(process.cwd(), 'package.json'))
       const Database = localRequire('better-sqlite3') as typeof import('better-sqlite3')
-      const database = new Database(`${app.getPath('userData')}\\heatshield.db`)
+      const database = new Database(join(app.getPath('userData'), 'heatshield.db'))
       const startedAt = new Date().toISOString()
       const sample = database
         .prepare(`
@@ -246,9 +247,10 @@ test.describe.serial('Heatshield Electron application', () => {
 
   test('reports database backup failures inside settings', async () => {
     await application.evaluate(({ app, dialog }) => {
+      const { join } = process.getBuiltinModule('node:path') as typeof import('node:path')
       dialog.showSaveDialog = async () => ({
         canceled: false,
-        filePath: `${app.getPath('userData')}\\heatshield.db`
+        filePath: join(app.getPath('userData'), 'heatshield.db')
       })
     })
 
