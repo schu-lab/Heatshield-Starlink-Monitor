@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { CircleDot, FileText, Square, X } from 'lucide-react'
 import type { SessionSummary } from '../../shared/types'
 import { formatDateTime, formatDuration, formatNumber } from '../lib/format'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 const REFRESH_MS = 5_000
 
@@ -13,6 +14,7 @@ export function SessionsModal({ onClose, onChanged }: { onClose: () => void; onC
   const [notice, setNotice] = useState('')
   // 1 s tick so the active session's duration counts up live.
   const [, setTick] = useState(0)
+  const dialogRef = useDialogFocus<HTMLElement>(onClose)
 
   const load = useCallback(async () => {
     try {
@@ -66,7 +68,7 @@ export function SessionsModal({ onClose, onChanged }: { onClose: () => void; onC
 
   return (
     <div className="modal-backdrop telemetry-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="diag-panel sessions-panel">
+      <section ref={dialogRef} className="diag-panel sessions-panel" role="dialog" aria-modal="true" aria-label="Sessions" tabIndex={-1}>
         <header className="insights-header speedtest-header">
           <div>
             <div className="eyebrow">FIELD RECORDINGS</div>

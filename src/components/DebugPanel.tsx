@@ -7,6 +7,7 @@ import {
   Code2,
   Database,
   FolderOpen,
+  FileDown,
   Gauge,
   Radio,
   RefreshCw,
@@ -18,6 +19,7 @@ import {
 import type { ApiStatus, DashboardData, DebugDiagnostics, DebugInfo, StoredSample } from '../../shared/types'
 import { scrubHome, scrubIdentifiers } from '../../shared/redact'
 import { formatDateTime, formatDuration } from '../lib/format'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 type RawTab = 'dashboard' | 'sample' | 'debug' | 'api' | 'diagnostics'
 
@@ -43,6 +45,7 @@ export function DebugPanel({
   const [diag, setDiag] = useState<DebugDiagnostics | null>(null)
   const [tab, setTab] = useState<RawTab>('dashboard')
   const [copied, setCopied] = useState('')
+  const dialogRef = useDialogFocus<HTMLElement>(onClose)
 
   const reload = useCallback(async () => {
     const [nextInfo, nextApi, nextDiag] = await Promise.all([
@@ -58,15 +61,6 @@ export function DebugPanel({
   useEffect(() => {
     void reload()
   }, [reload])
-
-  // Close on Escape (the global Ctrl+Shift+D toggle is owned by App).
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
 
   const copy = async (label: string, text: string): Promise<void> => {
     try {
@@ -110,7 +104,7 @@ export function DebugPanel({
       className="modal-backdrop telemetry-backdrop"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
-      <section className="diag-panel debug-panel">
+      <section ref={dialogRef} className="diag-panel debug-panel" role="dialog" aria-modal="true" aria-label="Debug console" tabIndex={-1}>
         <header className="insights-header speedtest-header">
           <div>
             <div className="eyebrow">POWER USER · CTRL+SHIFT+D</div>
@@ -143,6 +137,9 @@ export function DebugPanel({
               </button>
               <button className="button primary" onClick={() => void copy('bundle', bundle)}>
                 <ClipboardCopy size={15} /> {copied === 'bundle' ? 'Copied!' : 'Copy debug bundle'}
+              </button>
+              <button className="button primary" onClick={() => void window.heatshield.exportDiagnosticBundle()}>
+                <FileDown size={15} /> Export redacted bundle
               </button>
             </div>
           </section>
@@ -184,6 +181,8 @@ export function DebugPanel({
             {diag ? (
               <div className="debug-grid">
                 <DebugRow label="File size" value={`${formatMb(diag.database.fileBytes)} (+ ${formatMb(diag.database.walBytes)} WAL)`} />
+                <DebugRow label="Schema" value={`v${diag.database.schemaVersion}`} />
+                <DebugRow label="Integrity" value={diag.database.integrityOk ? 'OK' : 'FAILED'} />
                 <DebugRow label="Samples" value={diag.database.sampleCount.toLocaleString()} />
                 <DebugRow label="Events" value={diag.database.eventCount.toLocaleString()} />
                 <DebugRow label="Oldest sample" value={diag.database.oldestSample ? formatDateTime(diag.database.oldestSample) : '—'} />

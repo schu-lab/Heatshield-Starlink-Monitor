@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { computeSky, parseTleText, toTrackedSatellites, type TrackedSatellite } from '../../shared/sky'
 import type { SkyObserver, SkySnapshot } from '../../shared/types'
+import { logger } from './logger'
 
 const TLE_URL = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=tle'
 const TLE_REFRESH_MS = 6 * 60 * 60 * 1000
@@ -104,7 +105,7 @@ export class SkyService {
       await writeFile(this.cachePath, JSON.stringify(cache), 'utf8').catch(() => undefined)
     } catch (error) {
       this.lastError = `TLE download failed · ${error instanceof Error ? error.message : String(error)}`
-      console.warn(this.lastError)
+      logger.warn(this.lastError)
     }
   }
 }

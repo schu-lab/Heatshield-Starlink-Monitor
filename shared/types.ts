@@ -1,8 +1,19 @@
 import type { DowntimeSummary } from './downtime'
+import type { RecoverySummary } from './incidents'
 import type { HealthScoreBreakdown } from './score'
 
 export type RangeKey = '6h' | '24h' | '3d' | '7d'
 export type ViewerRangeKey = RangeKey | 'all'
+export const RANGE_KEYS: readonly RangeKey[] = ['6h', '24h', '3d', '7d']
+export const VIEWER_RANGE_KEYS: readonly ViewerRangeKey[] = [...RANGE_KEYS, 'all']
+
+export function isRangeKey(value: unknown): value is RangeKey {
+  return typeof value === 'string' && RANGE_KEYS.includes(value as RangeKey)
+}
+
+export function isViewerRangeKey(value: unknown): value is ViewerRangeKey {
+  return typeof value === 'string' && VIEWER_RANGE_KEYS.includes(value as ViewerRangeKey)
+}
 export type ThermalState = 0 | 1 | 2 | 3
 export type FlagValue = boolean | string | number
 
@@ -120,6 +131,8 @@ export interface DebugInfo {
 // Retention deletes silently while the collector runs, so `expiringSamples` is
 // the only place a user can see data is about to go.
 export interface DatabaseHealth {
+  schemaVersion: number
+  integrityOk: boolean
   fileBytes: number
   walBytes: number
   sampleCount: number
@@ -293,6 +306,15 @@ export interface DashboardData {
   // Offline/throttled time in the selected range attributed by cause
   // (shared/downtime.ts, computed over rangeEvents).
   downtime: DowntimeSummary
+  // How the dish typically recovers from thermal shutdown over the selected
+  // range (shared/incidents.ts, computed over rangeEvents).
+  recovery: RecoverySummary
+}
+
+// Focused telemetry around a single incident, for the forensics modal.
+export interface IncidentData {
+  samples: StoredSample[]
+  events: EventRecord[]
 }
 
 export interface SamplePage {
@@ -353,9 +375,13 @@ export interface HeatshieldApi {
   getDebugDiagnostics: () => Promise<DebugDiagnostics>
   openDevTools: () => Promise<void>
   revealDbFile: () => Promise<void>
+  backupDatabase: () => Promise<{ canceled: boolean; path?: string }>
+  restoreDatabase: () => Promise<{ canceled: boolean; path?: string }>
+  exportDiagnosticBundle: () => Promise<{ canceled: boolean; path?: string }>
   exportCsv: (range: RangeKey) => Promise<{ canceled: boolean; path?: string; rows?: number }>
   exportPdfReport: (range: RangeKey) => Promise<{ canceled: boolean; path?: string; findings?: number; samples?: number }>
   getSamples: (range: ViewerRangeKey, page: number, pageSize: number) => Promise<SamplePage>
+  getIncident: (startIso: string, endIso: string) => Promise<IncidentData>
   getDishInsights: () => Promise<DishInsightsPayload>
   getSky: () => Promise<SkySnapshot>
   showMainWindow: () => Promise<void>

@@ -15,16 +15,29 @@ export function formatDuration(seconds: number | null | undefined): string {
 }
 
 export function formatClock(timestamp: string): string {
-  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(
-    new Date(timestamp)
-  )
+  return formatDateTime(timestamp)
 }
 
 export function formatDateTime(timestamp: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit'
-  }).format(new Date(timestamp))
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return '—'
+
+  return [
+    date.getUTCFullYear(),
+    '-',
+    pad(date.getUTCMonth() + 1),
+    '-',
+    pad(date.getUTCDate()),
+    ' ',
+    pad(date.getUTCHours()),
+    ':',
+    pad(date.getUTCMinutes()),
+    ':',
+    pad(date.getUTCSeconds()),
+    'Z'
+  ].join('')
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0')
 }

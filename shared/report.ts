@@ -1,6 +1,8 @@
 import { summarizeDowntime, type DowntimeSummary } from './downtime'
+import { summarizeRecovery, type RecoverySummary } from './incidents'
+import { extractDishInsights, type DishInsights } from './insights'
 import { computeHealthScore, eventOverlapsRange } from './score'
-import type { EventRecord, Settings, StoredSample } from './types'
+import type { EventRecord, ObstructionMapData, Settings, StoredSample } from './types'
 
 export type ReportSeverity = 'critical' | 'high' | 'warning'
 export type ReportStatus = 'Healthy' | 'Degraded' | 'Critical' | 'No Data'
@@ -57,6 +59,9 @@ export interface HealthReportData {
   stats: HealthReportStats
   findings: HealthReportFinding[]
   downtime: DowntimeSummary
+  recovery: RecoverySummary
+  insights: DishInsights
+  obstructionMap: ObstructionMapData | null
 }
 
 export function buildHealthReportData({
@@ -67,7 +72,8 @@ export function buildHealthReportData({
   samples,
   events,
   settings,
-  current
+  current,
+  obstructionMap = null
 }: {
   windowLabel: string
   windowStartMs: number
@@ -77,6 +83,7 @@ export function buildHealthReportData({
   events: EventRecord[]
   settings: Settings
   current: StoredSample | null
+  obstructionMap?: ObstructionMapData | null
 }): HealthReportData {
   const rangeEndMs = windowEndMs ?? generatedAt.getTime()
   const rangeStartMs = windowStartMs
@@ -101,7 +108,10 @@ export function buildHealthReportData({
     current,
     stats,
     findings,
-    downtime: summarizeDowntime(events, rangeStartMs, rangeEndMs)
+    downtime: summarizeDowntime(events, rangeStartMs, rangeEndMs),
+    recovery: summarizeRecovery(events, rangeStartMs, rangeEndMs),
+    insights: extractDishInsights(current),
+    obstructionMap
   }
 }
 
@@ -127,8 +137,8 @@ export function renderHealthReportHtml(report: HealthReportData): string {
     .badge { min-width: 112px; padding: 10px 12px; text-align: center; color: #06110f; background: #40e0c1; border-radius: 10px; }
     .badge small { display: block; font-size: 8px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
     .badge strong { display: block; margin-top: 2px; font-size: 22px; }
-    .meta-grid, .summary-grid, .metric-grid { display: grid; gap: 8px; }
-    .meta-grid { grid-template-columns: repeat(4, 1fr); margin-top: 18px; }
+    .meta-grid, .summary-grid, .metric-grid { display: grid; gap: 8px; page-break-inside: avoid; }
+    .meta-grid { grid-template-columns: 0.95fr 1fr 1.35fr 1fr; margin-top: 18px; }
     .summary-grid { grid-template-columns: 1.2fr 0.8fr; margin-top: 12px; }
     .metric-grid { grid-template-columns: repeat(4, 1fr); margin-top: 10px; }
     .card { padding: 10px; border: 1px solid #dfe7ec; border-radius: 10px; background: #fff; }
@@ -136,8 +146,75 @@ export function renderHealthReportHtml(report: HealthReportData): string {
     .card small { display: block; color: #6d7f8c; font-size: 7px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.13em; }
     .cover .card small { color: #9fd0ca; }
     .card strong { display: block; margin-top: 4px; overflow-wrap: anywhere; font-size: 13px; }
-    .section { margin-top: 16px; page-break-inside: avoid; }
-    .section h2 { padding-bottom: 5px; color: #0c2430; border-bottom: 2px solid #40e0c1; font-size: 15px; }
+    .meta-grid .card > strong { font-size: 11px; line-height: 1.35; }
+    .state-share { display: grid; gap: 5px; margin-top: 10px; }
+    .state-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 82px; align-items: center; gap: 6px; }
+    .state-row i { color: #9fd0ca; font-size: 6px; font-style: normal; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+    .state-track { position: relative; display: block; height: 7px; background: rgba(232, 247, 244, 0.12); border-radius: 2px; }
+    .state-track b { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 0 2px 2px 0; }
+    .state-row em { color: #d8fff8; font: 600 6.5px/1 "Cascadia Code", Consolas, monospace; font-style: normal; text-align: right; white-space: nowrap; }
+    .window-card small { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .window-card small b { padding: 1px 5px; color: #d8fff8; background: rgba(64, 224, 193, 0.14); border-radius: 8px; font-size: 7px; letter-spacing: 0.08em; }
+    .window-range { display: grid; gap: 4px; margin-top: 6px; }
+    .window-range span { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: baseline; gap: 4px; }
+    .window-range i { color: #9fd0ca; font-size: 6.5px; font-style: normal; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+    .window-range strong { margin: 0; overflow-wrap: normal; font-size: 8.5px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+    .insights-section { page-break-inside: auto; }
+    .insights-summary, .insights-main { page-break-inside: avoid; }
+    .section-intro { margin-top: 6px; color: #607583; }
+    .insights-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .insight-summary-card, .insight-panel { padding: 10px; border: 1px solid #dfe7ec; border-radius: 10px; background: #f8fbfc; page-break-inside: avoid; }
+    .insight-summary-card small, .insight-panel > small { display: block; color: #607583; font-size: 7px; font-weight: 800; letter-spacing: 0.11em; text-transform: uppercase; }
+    .insight-summary-card strong { display: block; margin-top: 4px; color: #0c2430; font-size: 13px; }
+    .insight-summary-card p { margin-top: 3px; color: #607583; font-size: 8px; }
+    .insight-summary-card dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 7px; margin: 7px 0 0; }
+    .insight-summary-card dt { color: #718491; font-size: 7px; }
+    .insight-summary-card dd { margin: 0; font: 600 8px "Cascadia Code", Consolas, monospace; }
+    .insights-main { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 8px; margin-top: 8px; align-items: start; }
+    .insight-panel h3 { margin-top: 3px; color: #0c2430; font-size: 12px; }
+    .panel-detail { margin-top: 3px; color: #607583; font-size: 8px; }
+    .obstruction-plot { position: relative; width: 225px; max-width: 100%; margin: 10px auto 6px; aspect-ratio: 1; }
+    .obstruction-plot svg { display: block; width: 100%; height: 100%; background: #081019; border: 1px solid #b9cbd4; border-radius: 50%; }
+    .obstruction-plot .compass { position: absolute; color: #e8f7f4; font: 700 7px "Cascadia Code", Consolas, monospace; }
+    .obstruction-plot .north { top: 5px; left: 50%; transform: translateX(-50%); }
+    .obstruction-plot .east { top: 50%; right: 5px; transform: translateY(-50%); }
+    .obstruction-plot .south { bottom: 5px; left: 50%; transform: translateX(-50%); }
+    .obstruction-plot .west { top: 50%; left: 5px; transform: translateY(-50%); }
+    .map-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; color: #607583; font-size: 7px; }
+    .map-legend i { display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: 2px; }
+    .snr-clear { background: #22bfa6; } .snr-fair { background: #b2a43b; } .snr-poor { background: #f18f3b; } .snr-blocked { background: #ff4f67; }
+    .obstruction-grade { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 8px; padding-bottom: 7px; border-bottom: 1px solid #dfe7ec; }
+    .obstruction-grade strong { color: #c92842; font-size: 21px; }
+    .obstruction-grade.good strong { color: #0f7d6f; }
+    .obstruction-grade.warn strong { color: #a46c00; }
+    .obstruction-grade.neutral strong { color: #607583; }
+    .obstruction-grade span { color: #607583; font-size: 8px; text-align: right; }
+    .obstruction-grade b { display: block; color: #0c2430; font-size: 11px; }
+    .insights-metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; margin-top: 7px; }
+    .insights-metrics div { padding: 6px 7px; background: #fff; border: 1px solid #e2eaee; border-radius: 6px; }
+    .insights-metrics small { display: block; color: #718491; font-size: 6.5px; }
+    .insights-metrics strong { display: block; margin-top: 2px; font: 700 9px "Cascadia Code", Consolas, monospace; }
+    .insight-subsection { margin-top: 9px; padding: 9px 10px; border: 1px solid #dfe7ec; border-radius: 9px; page-break-inside: avoid; }
+    .insight-subsection-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .insight-subsection h3 { color: #0c2430; font-size: 11px; }
+    .insight-subsection-head span { color: #0f7d6f; font: 700 8px "Cascadia Code", Consolas, monospace; }
+    .router-list, .firmware-events { margin-top: 6px; }
+    .router-row { display: grid; grid-template-columns: 75px minmax(0, 1fr) 120px; gap: 7px; padding: 5px 0; border-top: 1px solid #edf2f4; }
+    .router-row:first-child { border-top: 0; }
+    .router-row code { overflow-wrap: anywhere; color: #536673; font-size: 7px; }
+    .router-row time { text-align: right; font: 600 7.5px "Cascadia Code", Consolas, monospace; }
+    .boot-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 7px; }
+    .boot-step { padding: 6px; background: #f8fbfc; border: 1px solid #e2eaee; border-radius: 6px; }
+    .boot-step strong { display: block; color: #0f7d6f; font: 700 10px "Cascadia Code", Consolas, monospace; }
+    .boot-step span { display: block; margin-top: 2px; color: #607583; font-size: 6px; text-transform: uppercase; }
+    .firmware-event { display: grid; grid-template-columns: minmax(0, 1fr) 130px 55px; gap: 7px; padding: 5px 0; border-top: 1px solid #edf2f4; }
+    .firmware-event:first-child { border-top: 0; }
+    .firmware-event strong { font-size: 8px; }
+    .firmware-event time, .firmware-event > span { text-align: right; font: 600 7.5px "Cascadia Code", Consolas, monospace; }
+    .insights-empty { margin-top: 6px; color: #718491; font-style: italic; }
+    .section { margin-top: 16px; }
+    .section h2 { padding-bottom: 5px; color: #0c2430; border-bottom: 2px solid #40e0c1; font-size: 15px; break-after: avoid; page-break-after: avoid; }
+    .finding-counts, .note { page-break-inside: avoid; }
     .finding-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 9px; }
     .count { padding: 10px; border-radius: 10px; border: 1px solid #e0e7ed; background: #f8fbfc; }
     .count span { display: block; color: #657987; font-size: 7px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.12em; }
@@ -175,7 +252,7 @@ export function renderHealthReportHtml(report: HealthReportData): string {
       <div class="meta-grid">
         ${metaCard('Report ID', report.reportId)}
         ${metaCard('Generated', formatDateTime(report.generatedAt))}
-        ${metaCard('Window', `${report.windowLabel} (${formatDateTime(report.rangeStart)} - ${formatDateTime(report.rangeEnd)})`)}
+        ${timeWindowCard(report.windowLabel, report.rangeStart, report.rangeEnd)}
         ${metaCard('Target', `${report.settings.dishHost}:${report.settings.grpcPort}`)}
       </div>
       <div class="summary-grid">
@@ -186,6 +263,7 @@ export function renderHealthReportHtml(report: HealthReportData): string {
         <div class="card">
           <small>Current state</small>
           <strong>${escapeHtml(current ? `${current.dish_state} / ${current.reachable ? 'Reachable' : 'Unreachable'} / ${thermalLabel}` : 'No sample available')}</strong>
+          ${stateShareBars(report)}
         </div>
       </div>
     </section>
@@ -222,6 +300,7 @@ export function renderHealthReportHtml(report: HealthReportData): string {
         Offline time is the merged span of thermal shutdown and dish-unreachable events. An outage chain counts as
         thermal when any part of it was a confirmed thermal shutdown; throttled time excludes offline overlap.
         ${report.downtime.worstDay ? `Worst day: ${escapeHtml(report.downtime.worstDay.day)} (${formatDuration(report.downtime.worstDay.offlineSeconds)} offline).` : ''}
+        ${recoverySentence(report.recovery)}
       </div>
     </section>
 
@@ -241,6 +320,8 @@ export function renderHealthReportHtml(report: HealthReportData): string {
         Durations are based on persisted Heatshield alert events. If collection was paused or the app was closed, the report only represents observed local telemetry.
       </div>
     </section>
+
+    ${renderDishInsightsSection(report.insights, report.obstructionMap)}
 
     <section class="section">
       <h2>Current sample evidence</h2>
@@ -384,6 +465,239 @@ function renderTimelineRow(finding: HealthReportFinding): string {
   </tr>`
 }
 
+function renderDishInsightsSection(insights: DishInsights, map: ObstructionMapData | null): string {
+  if (!hasDishInsightData(insights, map)) {
+    return `<section class="section insights-section">
+      <h2>Dish insights</h2>
+      <p class="section-intro">Hardware and radio intelligence reported directly by the Starlink dish.</p>
+      <div class="note">No dish-insight details were available in the latest sample for this report.</div>
+    </section>`
+  }
+
+  const signal = snrStats(map)
+  const verdict = obstructionVerdict(insights.obstruction.fractionPct)
+  const alignment = insights.alignment
+  const driftAzimuth = delta(alignment.azimuthDeg, alignment.desiredAzimuthDeg)
+  const driftElevation = delta(alignment.elevationDeg, alignment.desiredElevationDeg)
+  const gpsState = insights.gps.valid === null
+    ? 'Position status unavailable'
+    : insights.gps.valid
+      ? 'Position lock ready'
+      : 'No position lock'
+
+  return `<section class="section insights-section">
+    <h2>Dish insights</h2>
+    <p class="section-intro">Point-in-time hardware, alignment, obstruction, and initialization evidence from the latest sample in this report.</p>
+
+    <div class="insights-summary">
+      ${insightSummaryCard(
+        'Dish hardware',
+        insights.identity.hardwareVersion || 'Unknown hardware',
+        insights.identity.softwareVersion || 'Firmware unavailable',
+        [
+          ['Boots', formatInsightNumber(insights.identity.bootCount, 0)],
+          ['Region', insights.identity.countryCode || '-']
+        ]
+      )}
+      ${insightSummaryCard(
+        'Alignment',
+        `${formatInsightNumber(alignment.azimuthDeg, 1, ' deg')} az / ${formatInsightNumber(alignment.elevationDeg, 1, ' deg')} el`,
+        driftAzimuth !== null || driftElevation !== null
+          ? `Off target ${formatSignedDegrees(driftAzimuth)} az / ${formatSignedDegrees(driftElevation)} el`
+          : humanize(alignment.state) || 'Attitude state unavailable',
+        [
+          ['Tilt', formatInsightNumber(alignment.tiltDeg, 1, ' deg')],
+          ['Uncertainty', formatInsightNumber(alignment.uncertaintyDeg, 2, ' deg')],
+          ['State', humanize(alignment.state) || '-']
+        ]
+      )}
+      ${insightSummaryCard(
+        'GPS readiness',
+        gpsState,
+        humanize(insights.gps.convergenceState) || 'Convergence state unavailable',
+        [['Satellites', formatInsightNumber(insights.gps.satellites, 0)]]
+      )}
+    </div>
+
+    <div class="insights-main">
+      <div class="insight-panel">
+        <small>Radio visibility snapshot</small>
+        <h3>Obstruction sky map</h3>
+        <p class="panel-detail">Worst SNR in each reduced map cell; amber and red indicate degraded or blocked visibility.</p>
+        ${map ? renderObstructionMap(map) : '<div class="insights-empty">Obstruction map unavailable at report time.</div>'}
+        ${map ? `<div class="map-legend"><span><i class="snr-clear"></i>Clear</span><span><i class="snr-fair"></i>Fair</span><span><i class="snr-poor"></i>Poor</span><span><i class="snr-blocked"></i>Blocked</span><span>${escapeHtml(map.referenceFrame || 'Reference frame unavailable')}</span></div>` : ''}
+      </div>
+
+      <div class="insight-panel">
+        <small>Obstruction quality</small>
+        <div class="obstruction-grade ${verdict.tone}">
+          <strong>${formatInsightNumber(insights.obstruction.fractionPct, obstructionDigits(insights.obstruction.fractionPct), '%')}</strong>
+          <span><b>${verdict.grade}</b>${verdict.detail}</span>
+        </div>
+        <div class="insights-metrics">
+          ${insightMetric('Obstructed', formatInsightNumber(insights.obstruction.fractionPct, 3, '%'))}
+          ${insightMetric('Observed', formatDuration(insights.obstruction.validSeconds))}
+          ${insightMetric('Time obstructed', formatInsightNumber(insights.obstruction.timeObstructedPct, 3, '%'))}
+          ${insightMetric('Valid patches', formatInsightNumber(insights.obstruction.patchesValid, 0))}
+          ${insightMetric('Avg. obstruction', formatDuration(insights.obstruction.averageDurationSeconds))}
+          ${insightMetric('Avg. interval', formatDuration(insights.obstruction.averageIntervalSeconds))}
+          ${insightMetric('Mean SNR', signal ? signal.mean.toFixed(2) : '-')}
+          ${insightMetric('Min / max SNR', signal ? `${signal.min.toFixed(2)} / ${signal.max.toFixed(2)}` : '-')}
+        </div>
+      </div>
+    </div>
+
+    ${renderRouterSection(insights)}
+    ${renderBootSection(insights)}
+    ${renderFirmwareEvents(insights)}
+  </section>`
+}
+
+function insightSummaryCard(
+  label: string,
+  value: string,
+  detail: string,
+  metadata: Array<[string, string]>
+): string {
+  return `<div class="insight-summary-card">
+    <small>${escapeHtml(label)}</small>
+    <strong>${escapeHtml(value)}</strong>
+    <p>${escapeHtml(detail)}</p>
+    <dl>${metadata.map(([key, item]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(item)}</dd>`).join('')}</dl>
+  </div>`
+}
+
+function insightMetric(label: string, value: string): string {
+  return `<div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`
+}
+
+function renderRouterSection(insights: DishInsights): string {
+  return `<div class="insight-subsection">
+    <div class="insight-subsection-head"><h3>Connected Starlink routers</h3><span>${insights.routers.length}</span></div>
+    <p class="panel-detail">Routers reported by the dish, not every LAN client.</p>
+    <div class="router-list">
+      ${insights.routers.length
+        ? insights.routers.map((router) => `<div class="router-row"><strong>${escapeHtml(router.role || 'Router')}</strong><code>${escapeHtml(router.id)}</code><time>${router.lastSeen ? formatDateTime(router.lastSeen) : 'Seen now'}</time></div>`).join('')
+        : '<div class="insights-empty">No router details reported.</div>'}
+    </div>
+  </div>`
+}
+
+function renderBootSection(insights: DishInsights): string {
+  const onlineSeconds = insights.bootTimings.at(-1)?.seconds ?? null
+  return `<div class="insight-subsection">
+    <div class="insight-subsection-head"><h3>Boot sequence</h3><span>${onlineSeconds === null ? 'Unavailable' : `Online in ${formatDuration(onlineSeconds)}`}</span></div>
+    <p class="panel-detail">Time from power-on to each initialization milestone reported by the dish.</p>
+    ${insights.bootTimings.length
+      ? `<div class="boot-grid">${insights.bootTimings.map((timing) => `<div class="boot-step"><strong>${formatDuration(timing.seconds)}</strong><span>${escapeHtml(timing.label)}</span></div>`).join('')}</div>`
+      : '<div class="insights-empty">No boot timing data reported by this firmware.</div>'}
+  </div>`
+}
+
+function renderFirmwareEvents(insights: DishInsights): string {
+  const events = insights.outages.slice(0, 20)
+  return `<div class="insight-subsection">
+    <div class="insight-subsection-head"><h3>Dish event log</h3><span>${insights.outages.length}</span></div>
+    <p class="panel-detail">Firmware-reported outages and link-quality events, newest first.</p>
+    <div class="firmware-events">
+      ${events.length
+        ? events.map((event) => `<div class="firmware-event"><strong>${escapeHtml(humanizeDishEvent(event.reason) || 'Dish event')}</strong><time>${event.startedAt ? formatDateTime(event.startedAt) : 'Unknown time'}</time><span>${formatDuration(event.durationSeconds)}</span></div>`).join('')
+        : '<div class="insights-empty">No firmware event-log entries were retained in this sample.</div>'}
+    </div>
+  </div>`
+}
+
+function renderObstructionMap(map: ObstructionMapData): string {
+  const rows = Math.min(42, map.numRows)
+  const columns = Math.min(42, map.numCols)
+  const cells: string[] = []
+  for (let row = 0; row < rows; row += 1) {
+    const sourceRowStart = Math.floor((row * map.numRows) / rows)
+    const sourceRowEnd = Math.max(sourceRowStart + 1, Math.floor(((row + 1) * map.numRows) / rows))
+    for (let column = 0; column < columns; column += 1) {
+      const sourceColumnStart = Math.floor((column * map.numCols) / columns)
+      const sourceColumnEnd = Math.max(sourceColumnStart + 1, Math.floor(((column + 1) * map.numCols) / columns))
+      let worst: number | null = null
+      for (let sourceRow = sourceRowStart; sourceRow < sourceRowEnd; sourceRow += 1) {
+        for (let sourceColumn = sourceColumnStart; sourceColumn < sourceColumnEnd; sourceColumn += 1) {
+          const value = map.snr[sourceRow * map.numCols + sourceColumn]
+          if (value >= 0 && Number.isFinite(value)) worst = worst === null ? value : Math.min(worst, value)
+        }
+      }
+      if (worst !== null) cells.push(`<rect x="${column}" y="${row}" width="1.04" height="1.04" fill="${snrColor(worst)}"/>`)
+    }
+  }
+  return `<div class="obstruction-plot">
+    <svg viewBox="0 0 ${columns} ${rows}" role="img" aria-label="Reduced obstruction SNR map">
+      <defs><clipPath id="report-obstruction-clip"><ellipse cx="${columns / 2}" cy="${rows / 2}" rx="${columns / 2 - 0.5}" ry="${rows / 2 - 0.5}"/></clipPath></defs>
+      <g clip-path="url(#report-obstruction-clip)">${cells.join('')}</g>
+      <ellipse cx="${columns / 2}" cy="${rows / 2}" rx="${columns / 2 - 0.5}" ry="${rows / 2 - 0.5}" fill="none" stroke="#b9cbd4" stroke-width="0.25"/>
+      <line x1="${columns / 2}" y1="1" x2="${columns / 2}" y2="${rows - 1}" stroke="#e8f7f4" stroke-opacity="0.22" stroke-width="0.18"/>
+      <line x1="1" y1="${rows / 2}" x2="${columns - 1}" y2="${rows / 2}" stroke="#e8f7f4" stroke-opacity="0.22" stroke-width="0.18"/>
+    </svg>
+    <span class="compass north">N</span><span class="compass east">E</span><span class="compass south">S</span><span class="compass west">W</span>
+  </div>`
+}
+
+function hasDishInsightData(insights: DishInsights, map: ObstructionMapData | null): boolean {
+  return Boolean(
+    map ||
+    insights.identity.hardwareVersion ||
+    insights.identity.softwareVersion ||
+    insights.alignment.azimuthDeg !== null ||
+    insights.gps.valid !== null ||
+    insights.obstruction.fractionPct !== null ||
+    insights.routers.length ||
+    insights.bootTimings.length ||
+    insights.outages.length
+  )
+}
+
+function obstructionVerdict(fraction: number | null): { grade: string; tone: string; detail: string } {
+  if (fraction === null) return { grade: 'Unknown', tone: 'neutral', detail: 'No obstruction statistics reported.' }
+  if (fraction < 1) return { grade: 'Clear', tone: 'good', detail: 'Excellent field of view.' }
+  if (fraction < 3) return { grade: 'Good', tone: 'good', detail: 'Minor obstruction; usually stable.' }
+  if (fraction < 5) return { grade: 'Fair', tone: 'warn', detail: 'Periodic drops are possible.' }
+  return { grade: 'Poor', tone: 'bad', detail: 'Frequent interruptions are likely.' }
+}
+
+function snrStats(map: ObstructionMapData | null): { mean: number; min: number; max: number } | null {
+  const values = map?.snr.filter((value) => value >= 0 && Number.isFinite(value)) ?? []
+  if (!values.length) return null
+  return {
+    mean: values.reduce((sum, value) => sum + value, 0) / values.length,
+    min: Math.min(...values),
+    max: Math.max(...values)
+  }
+}
+
+function snrColor(value: number): string {
+  if (value < 0.2) return '#ff4f67'
+  if (value < 0.5) return '#f18f3b'
+  if (value < 0.8) return '#b2a43b'
+  return '#22bfa6'
+}
+
+function obstructionDigits(value: number | null): number {
+  return value !== null && value < 1 ? 2 : 1
+}
+
+function delta(actual: number | null, desired: number | null): number | null {
+  return actual === null || desired === null ? null : actual - desired
+}
+
+function formatSignedDegrees(value: number | null): string {
+  return value === null ? '-' : `${value >= 0 ? '+' : ''}${value.toFixed(1)} deg`
+}
+
+function formatInsightNumber(value: number | null, digits: number, suffix = ''): string {
+  return value === null || !Number.isFinite(value) ? '-' : `${value.toFixed(digits)}${suffix}`
+}
+
+function humanizeDishEvent(value: string): string {
+  return humanize(value.replace(/^EVENT_REASON_/, '').replace(/^OUTAGE_/, ''))
+}
+
 function sampleEvidenceRows(sample: StoredSample | null, thermalLabel: string): string {
   if (!sample) return '<tr><td>No current sample was available when this report was generated.</td></tr>'
   const rows: Array<[string, string]> = [
@@ -413,6 +727,50 @@ function executiveSummary(report: HealthReportData): string {
   return 'No open critical or high-risk health findings were observed in the selected report window.'
 }
 
+// Share of the report window spent in each link state, as labeled bars on the
+// cover card. Issue rows overlap the on/off rows by design (an obstruction can
+// occur while online), so this is per-state share, not a stacked partition.
+const STATE_SHARE_ROWS: Array<[label: string, color: string, seconds: (report: HealthReportData) => number]> = [
+  ['Online', '#40e0c1', (report) => stateWindowSeconds(report) - Math.min(stateWindowSeconds(report), report.downtime.offlineSeconds)],
+  ['Offline', '#ff4f67', (report) => Math.min(stateWindowSeconds(report), report.downtime.offlineSeconds)],
+  ['Thermal shutdown', '#f18f3b', (report) => report.stats.eventDurationSeconds.thermal_shutdown ?? 0],
+  ['Thermal throttle', '#e9c46a', (report) => report.downtime.throttledSeconds],
+  ['Obstruction', '#6aa5ff', (report) => report.stats.eventDurationSeconds.obstruction ?? 0]
+]
+
+function stateWindowSeconds(report: HealthReportData): number {
+  return Math.max(1, (Date.parse(report.rangeEnd) - Date.parse(report.rangeStart)) / 1000)
+}
+
+function stateShareBars(report: HealthReportData): string {
+  const windowSeconds = stateWindowSeconds(report)
+  const rows = STATE_SHARE_ROWS.map(([label, color, secondsOf]) => {
+    const seconds = Math.max(0, Math.min(windowSeconds, secondsOf(report)))
+    const pct = (seconds / windowSeconds) * 100
+    const width = seconds > 0 ? Math.max(1.5, pct) : 0
+    return `<span class="state-row">
+      <i>${escapeHtml(label)}</i>
+      <span class="state-track"><b style="width: ${width.toFixed(2)}%; background: ${color};"></b></span>
+      <em>${formatDuration(seconds)} · ${formatSharePct(pct)}</em>
+    </span>`
+  })
+  return `<div class="state-share" role="img" aria-label="Time share of the report window by link state">${rows.join('')}</div>`
+}
+
+function formatSharePct(pct: number): string {
+  if (pct > 0 && pct < 0.1) return '<0.1%'
+  return `${pct >= 99.95 ? '100' : pct.toFixed(1)}%`
+}
+
+function recoverySentence(recovery: RecoverySummary): string {
+  if (recovery.shutdownCount === 0) return 'No thermal shutdowns began in this window.'
+  const plural = recovery.shutdownCount === 1 ? '' : 's'
+  if (recovery.medianCooldownSeconds === null) {
+    return `${recovery.shutdownCount} thermal shutdown${plural} began in this window; none had recovered by the report time.`
+  }
+  return `Recovery: ${recovery.shutdownCount} thermal shutdown${plural}, median cooldown ${formatDuration(recovery.medianCooldownSeconds)} (longest ${formatDuration(recovery.longestCooldownSeconds)}).`
+}
+
 function offlineShare(seconds: number, totalSeconds: number): string {
   if (totalSeconds <= 0) return 'No offline time in this window'
   return `${Math.round((seconds / totalSeconds) * 100)}% of offline time`
@@ -420,6 +778,16 @@ function offlineShare(seconds: number, totalSeconds: number): string {
 
 function metaCard(label: string, value: string): string {
   return `<div class="card"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`
+}
+
+function timeWindowCard(label: string, start: string, end: string): string {
+  return `<div class="card window-card">
+    <small><span>Time window</span><b>${escapeHtml(label)}</b></small>
+    <div class="window-range">
+      <span><i>Start</i><strong>${formatDateTime(start)}</strong></span>
+      <span><i>End</i><strong>${formatDateTime(end)}</strong></span>
+    </div>
+  </div>`
 }
 
 function metricCard(label: string, value: string, detail: string): string {

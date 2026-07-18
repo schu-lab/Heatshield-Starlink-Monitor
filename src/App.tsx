@@ -6,6 +6,7 @@ import {
   Download,
   FileText,
   Gauge,
+  Info,
   Radar,
   Pause,
   Play,
@@ -14,12 +15,15 @@ import {
   Satellite,
   Settings as SettingsIcon,
   ShieldCheck,
-  Terminal
+  Terminal,
+  Wrench
 } from 'lucide-react'
+import type { HealthScoreBreakdown } from '../shared/score'
 import type { DashboardData, RangeKey, Settings, StoredSample } from '../shared/types'
 import { DowntimePanel } from './components/DowntimePanel'
 import { EventsTable } from './components/EventsTable'
 import { MetricChart } from './components/MetricChart'
+import { NotificationCenter } from './components/NotificationCenter'
 import { RawFlags } from './components/RawFlags'
 import { SettingsPanel } from './components/SettingsPanel'
 import { StatusSidebar } from './components/StatusSidebar'
@@ -145,7 +149,7 @@ export default function App(): React.JSX.Element {
   const current = data?.current ?? null
   const sampleAge = current ? Math.max(0, Date.now() - Date.parse(current.timestamp)) : null
   const isLive = Boolean(data?.collectorRunning && current?.reachable && sampleAge !== null && sampleAge < 60_000)
-  const summary = useMemo(() => buildSummary(current), [current])
+  const summary = useMemo(() => buildSummary(current, data?.health ?? null), [current, data?.health])
   const speedTestMarkers = useMemo(
     () =>
       (data?.speedTests ?? []).map((test) => ({
@@ -187,44 +191,55 @@ export default function App(): React.JSX.Element {
         </div>
         <div className="topbar-center">
           <span className={`live-dot ${!data?.collectorRunning ? 'paused' : isLive ? 'online' : 'offline'}`} />
-          <span>{data?.collectorMessage ?? 'Connecting to collector…'}</span>
-          {current && <span className="muted">Updated {formatClock(current.timestamp)}</span>}
+          <span className="topbar-status-copy">
+            <span>{data?.collectorMessage ?? 'Connecting to collector…'}</span>
+            {current && <span className="topbar-updated">{formatClock(current.timestamp)}</span>}
+          </span>
         </div>
         <div className="topbar-actions">
-          <button className="icon-button" onClick={() => void load()} aria-label="Refresh dashboard">
+          <NotificationCenter
+            events={data?.events ?? []}
+            settings={data?.settings}
+            onViewAll={() => document.getElementById('recent-events')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          />
+          <button className="icon-button topbar-action" onClick={() => void load()} aria-label="Refresh dashboard">
             <RefreshCw size={17} className={loading ? 'spin' : ''} />
+            <span className="topbar-action-label">Refresh</span>
           </button>
           <button
-            className={`button ${data?.collectorRunning ? 'danger-subtle' : 'primary'}`}
+            className={`button topbar-action ${data?.collectorRunning ? 'danger-subtle' : 'primary'}`}
             onClick={() => void toggleCollector()}
+            aria-label={data?.collectorRunning ? 'Stop' : 'Start'}
           >
             {data?.collectorRunning ? <Pause size={16} /> : <Play size={16} />}
-            {data?.collectorRunning ? 'Stop' : 'Start'}
+            <span className="topbar-action-label">{data?.collectorRunning ? 'Stop' : 'Start'}</span>
           </button>
           <button
-            className={`button ${data?.activeSession ? 'recording' : 'secondary'}`}
+            className={`button topbar-action ${data?.activeSession ? 'recording' : 'secondary'}`}
             onClick={() => setSessionsOpen(true)}
-            title={data?.activeSession ? `Recording "${data.activeSession.name}"` : 'Sessions'}
+            aria-label={data?.activeSession ? `Sessions, recording ${data.activeSession.name}` : 'Sessions'}
           >
             <CircleDot size={16} />
-            {data?.activeSession
-              ? `REC ${formatDuration(Math.max(0, (Date.now() - Date.parse(data.activeSession.started_at)) / 1000))}`
-              : 'Sessions'}
+            <span className="topbar-action-label">
+              {data?.activeSession
+                ? `REC ${formatDuration(Math.max(0, (Date.now() - Date.parse(data.activeSession.started_at)) / 1000))}`
+                : 'Sessions'}
+            </span>
           </button>
-          <button className="button secondary" onClick={() => setSpeedTestOpen(true)}>
-            <Gauge size={16} /> Speed test
+          <button className="button secondary topbar-action" onClick={() => setSpeedTestOpen(true)} aria-label="Speed test">
+            <Gauge size={16} /><span className="topbar-action-label">Speed test</span>
           </button>
-          <button className="button secondary" onClick={() => setDiagnosticsOpen(true)}>
-            <Terminal size={16} /> Diagnostics
+          <button className="button secondary topbar-action" onClick={() => setDiagnosticsOpen(true)} aria-label="Diagnostics">
+            <Terminal size={16} /><span className="topbar-action-label">Diagnostics</span>
           </button>
-          <button className="button secondary" onClick={() => setViewerOpen(true)}>
-            <Database size={16} /> Telemetry
+          <button className="button secondary topbar-action" onClick={() => setViewerOpen(true)} aria-label="Telemetry">
+            <Database size={16} /><span className="topbar-action-label">Telemetry</span>
           </button>
-          <button className="button secondary" onClick={() => setInsightsOpen(true)}>
-            <Radar size={16} /> Insights
+          <button className="button secondary topbar-action" onClick={() => setInsightsOpen(true)} aria-label="Insights">
+            <Radar size={16} /><span className="topbar-action-label">Insights</span>
           </button>
-          <button className="button secondary" onClick={() => setSettingsOpen(true)}>
-            <SettingsIcon size={16} /> Settings
+          <button className="button secondary topbar-action" onClick={() => setSettingsOpen(true)} aria-label="Settings">
+            <SettingsIcon size={16} /><span className="topbar-action-label">Settings</span>
           </button>
         </div>
       </header>
@@ -241,18 +256,26 @@ export default function App(): React.JSX.Element {
         />
 
         <main className="dashboard">
-          <section className="hero-strip">
-            <div>
-              <div className="eyebrow">CURRENT SESSION</div>
-              <h1>{summary.title}</h1>
-              <p>{summary.detail}</p>
-            </div>
-            <div className="hero-metrics">
-              <HeroMetric icon={<Download size={16} />} label="Downlink" value={formatNumber(current?.down_mbps, 1, ' Mbps')} />
-              <HeroMetric icon={<Activity size={16} />} label="Latency" value={formatNumber(current?.latency_ms, 0, ' ms')} />
-              <HeroMetric icon={<Radio size={16} />} label="Link" value={current?.reachable ? 'Reachable' : 'Offline'} />
-            </div>
-          </section>
+          <div className={`hero-status-wrap health-${summary.tone}`}>
+            <section
+              className={`hero-strip health-${summary.tone}`}
+              tabIndex={0}
+              aria-label={`${summary.title}. Hover or focus for the system status guide.`}
+              aria-describedby="hero-status-guide"
+            >
+              <div>
+                <div className="eyebrow">CURRENT SESSION</div>
+                <h1>{summary.title}</h1>
+                <p>{summary.detail}</p>
+              </div>
+              <div className="hero-metrics">
+                <HeroMetric icon={<Download size={16} />} label="Downlink" value={formatNumber(current?.down_mbps, 1, ' Mbps')} />
+                <HeroMetric icon={<Activity size={16} />} label="Latency" value={formatNumber(current?.latency_ms, 0, ' ms')} />
+                <HeroMetric icon={<Radio size={16} />} label="Link" value={current?.reachable ? 'Reachable' : 'Offline'} />
+              </div>
+            </section>
+            <HeroStatusGuide currentTitle={summary.title} />
+          </div>
 
           <div className="dashboard-toolbar">
             <div>
@@ -319,7 +342,7 @@ export default function App(): React.JSX.Element {
           <ThermalRibbon buckets={data?.ribbon ?? []} range={range} />
 
           <section className="lower-grid">
-            <EventsTable events={data?.events ?? []} settings={data?.settings ?? null} />
+            <EventsTable events={data?.events ?? []} settings={data?.settings ?? null} recovery={data?.recovery ?? null} />
             <RawFlags sample={current} />
           </section>
         </main>
@@ -385,6 +408,78 @@ function BootSplash({ faded, host }: { faded: boolean; host?: string }): React.J
   )
 }
 
+interface HeroStatusGuideItem {
+  titles: string[]
+  label: string
+  definition: string
+  solution: string
+}
+
+const HERO_STATUS_GUIDE: HeroStatusGuideItem[] = [
+  {
+    titles: ['SYSTEM NOMINAL', 'SYSTEM HEALTHY'],
+    label: 'NOMINAL / HEALTHY',
+    definition: 'Score 85–100. The link is usable; Healthy means a minor active condition is still costing points.',
+    solution: 'No immediate action. Review the Health Score when Healthy replaces Nominal.'
+  },
+  {
+    titles: ['SYSTEM DEGRADED'],
+    label: 'SYSTEM DEGRADED',
+    definition: 'Score 60–84. One or more active conditions are reducing link quality or reliability.',
+    solution: 'Open the Health Score breakdown, then inspect the leading latency, loss, obstruction, dish-state, or native alert.'
+  },
+  {
+    titles: ['SYSTEM ATTENTION'],
+    label: 'SYSTEM ATTENTION',
+    definition: 'Score below 60. The link has a severe condition or several simultaneous penalties.',
+    solution: 'Confirm reachability and dish state first, clear the largest score penalties, then run Diagnostics if the cause remains unclear.'
+  },
+  {
+    titles: ['DISH UNREACHABLE'],
+    label: 'DISH UNREACHABLE',
+    definition: 'The latest local gRPC poll received no response from the dish.',
+    solution: 'Verify dish power and the local route to 192.168.100.1:9200; check Ethernet/Wi-Fi, firewall rules, and the configured dish host.'
+  },
+  {
+    titles: ['THERMAL WARNING', 'THERMAL THROTTLING', 'THERMAL SHUTDOWN'],
+    label: 'THERMAL PROTECTION',
+    definition: 'The dish reports heat warning, active performance throttling, or a protective shutdown.',
+    solution: 'Improve shade and airflow, remove nearby heat sources, verify stable power, and allow the dish to cool before judging recovery.'
+  },
+  {
+    titles: ['AWAITING FIRST SAMPLE'],
+    label: 'AWAITING FIRST SAMPLE',
+    definition: 'Heatshield has not received enough telemetry to establish a current system state.',
+    solution: 'Start collection, verify the dish host and gRPC port, then use Diagnostics if the first poll does not arrive.'
+  }
+]
+
+function HeroStatusGuide({ currentTitle }: { currentTitle: string }): React.JSX.Element {
+  return (
+    <aside id="hero-status-guide" className="hero-status-guide" role="tooltip">
+      <div className="hero-status-guide-head">
+        <span><Info size={15} /> System status guide</span>
+        <small>Current state is highlighted · health states update with the live score</small>
+      </div>
+      <div className="hero-status-guide-grid">
+        {HERO_STATUS_GUIDE.map((item) => {
+          const current = item.titles.includes(currentTitle)
+          return (
+            <div className={`hero-status-guide-card ${current ? 'current' : ''}`} key={item.label}>
+              <div className="hero-status-guide-title">
+                <strong>{item.label}</strong>
+                {current && <span>CURRENT</span>}
+              </div>
+              <p>{item.definition}</p>
+              <div className="hero-status-solution"><Wrench size={12} /><span>{item.solution}</span></div>
+            </div>
+          )
+        })}
+      </div>
+    </aside>
+  )
+}
+
 function HeroMetric({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }): React.JSX.Element {
   return (
     <div className="hero-metric">
@@ -394,13 +489,56 @@ function HeroMetric({ icon, label, value }: { icon: React.ReactNode; label: stri
   )
 }
 
-function buildSummary(sample: StoredSample | null): { title: string; detail: string } {
-  if (!sample) return { title: 'Awaiting first sample', detail: 'Heatshield is preparing the local telemetry stream.' }
-  if (!sample.reachable) {
-    return { title: 'Dish unreachable', detail: 'Logging continues. Heatshield will reconnect automatically on the next poll.' }
+type HeroTone = 'nominal' | 'degraded' | 'attention' | 'critical' | 'idle'
+
+function buildSummary(
+  sample: StoredSample | null,
+  health: HealthScoreBreakdown | null
+): { title: string; detail: string; tone: HeroTone } {
+  if (!sample) {
+    return {
+      title: 'AWAITING FIRST SAMPLE',
+      detail: 'Heatshield is preparing the local telemetry stream.',
+      tone: 'idle'
+    }
   }
-  if (sample.thermal_state === 3) return { title: 'Thermal shutdown', detail: 'Critical thermal protection or lost thermal context detected.' }
-  if (sample.thermal_state === 2) return { title: 'Thermal throttling', detail: 'The dish is actively reducing performance to manage heat.' }
-  if (sample.thermal_state === 1) return { title: 'Thermal warning', detail: 'An unknown temperature-related flag is active.' }
-  return { title: 'Systems nominal', detail: `${sample.dish_state} · no active thermal protection flags.` }
+  if (!sample.reachable) {
+    return {
+      title: 'DISH UNREACHABLE',
+      detail: 'Logging continues. Heatshield will reconnect automatically on the next poll.',
+      tone: 'critical'
+    }
+  }
+  if (sample.thermal_state === 3) {
+    return {
+      title: 'THERMAL SHUTDOWN',
+      detail: 'Critical thermal protection or lost thermal context detected.',
+      tone: 'critical'
+    }
+  }
+  if (sample.thermal_state === 2) {
+    return {
+      title: 'THERMAL THROTTLING',
+      detail: 'The dish is actively reducing performance to manage heat.',
+      tone: 'degraded'
+    }
+  }
+  if (sample.thermal_state === 1) {
+    return {
+      title: 'THERMAL WARNING',
+      detail: 'An unknown temperature-related flag is active.',
+      tone: 'degraded'
+    }
+  }
+
+  const score = health?.score ?? 100
+  const primaryIssue = health?.penalties[0]?.label
+  const detail = primaryIssue
+    ? `Health score ${score}/100 · ${primaryIssue}.`
+    : `${sample.dish_state} · no active link or thermal issues.`
+
+  if (score < 60) return { title: 'SYSTEM ATTENTION', detail, tone: 'attention' }
+  if (score < 85) return { title: 'SYSTEM DEGRADED', detail, tone: 'degraded' }
+  if (primaryIssue) return { title: 'SYSTEM HEALTHY', detail, tone: 'nominal' }
+  return { title: 'SYSTEM NOMINAL', detail, tone: 'nominal' }
 }

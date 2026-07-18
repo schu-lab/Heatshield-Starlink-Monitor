@@ -34,14 +34,44 @@ export function ThermalRibbon({ buckets, range }: { buckets: RibbonBucket[]; ran
         ))}
       </div>
       <div className={`ribbon-grid ${daily ? 'daily' : ''}`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(2px, 1fr))` }}>
-        {buckets.map((bucket, index) => (
-          <button
-            className={`ribbon-cell thermal-${bucket.thermalState}`}
-            key={`${bucket.start}-${index}`}
-            aria-label={tooltip(bucket)}
-            title={tooltip(bucket)}
-          />
-        ))}
+        {buckets.map((bucket, index) => {
+          const tooltipId = `ribbon-tooltip-${index}`
+          const column = index % columns
+          const alignment = column < columns * 0.2 ? 'right-edge' : column >= columns * 0.8 ? 'left-edge' : ''
+
+          return (
+            <button
+              type="button"
+              className={`ribbon-cell thermal-${bucket.thermalState}`}
+              key={`${bucket.start}-${index}`}
+              aria-label={tooltip(bucket)}
+              aria-describedby={tooltipId}
+            >
+              <span id={tooltipId} role="tooltip" className={`ribbon-tooltip ${alignment}`}>
+                <span className="ribbon-tooltip-time">
+                  {formatDateTime(bucket.start)} – {formatDateTime(bucket.end)}
+                </span>
+                <span className={`ribbon-tooltip-status state-${bucket.thermalState}`}>
+                  <i className={`thermal-${bucket.thermalState}`} />
+                  {bucket.thermalState < 0 ? 'Not collecting' : `Worst state · ${LABELS[bucket.thermalState]}`}
+                </span>
+                {bucket.thermalState < 0 ? (
+                  <span className="ribbon-tooltip-copy">
+                    Heatshield was closed, collection was paused, or the poll interval exceeds this bucket.
+                  </span>
+                ) : (
+                  <span className="ribbon-tooltip-details">
+                    <TooltipRow label="Samples" value={String(bucket.sampleCount)} />
+                    <TooltipRow label="Max latency" value={formatNumber(bucket.maxLatency, 0, ' ms')} />
+                    <TooltipRow label="Max drop" value={formatNumber(bucket.maxDropRate, 2, '%')} />
+                    <TooltipRow label="Max obstruction" value={formatNumber(bucket.maxObstruction, 2, '%')} />
+                    <TooltipRow label="Flags" value={bucket.flags.length ? bucket.flags.join(', ') : 'None'} />
+                  </span>
+                )}
+              </span>
+            </button>
+          )
+        })}
       </div>
       <div className="ribbon-legend">
         <span><i className="thermal-0" />Nominal</span>
@@ -52,6 +82,15 @@ export function ThermalRibbon({ buckets, range }: { buckets: RibbonBucket[]; ran
         <span className="legend-help"><Info size={13} /> Hover a cell for bucket detail</span>
       </div>
     </section>
+  )
+}
+
+function TooltipRow({ label, value }: { label: string; value: string }): React.JSX.Element {
+  return (
+    <span className="ribbon-tooltip-row">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </span>
   )
 }
 
@@ -78,7 +117,6 @@ function tooltip(bucket: RibbonBucket): string {
 
 function timeLabel(timestamp: string, daily: boolean): string {
   const date = new Date(timestamp)
-  return daily
-    ? new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).format(date)
-    : new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric' }).format(date)
+  const time = `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}Z`
+  return daily ? time : `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getUTCDay()]} ${time}`
 }

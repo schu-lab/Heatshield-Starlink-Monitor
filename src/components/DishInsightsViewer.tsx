@@ -14,6 +14,7 @@ import {
 import { extractDishInsights, type DishInsights } from '../../shared/insights'
 import type { DishInsightsPayload, ObstructionMapData, SkySatellite, SkySnapshot } from '../../shared/types'
 import { formatDateTime, formatDuration, formatNumber } from '../lib/format'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 const SKY_REFRESH_MS = 5_000
 
@@ -47,6 +48,7 @@ function snrStats(map: ObstructionMapData | null): { mean: number; min: number; 
 }
 
 export function DishInsightsViewer({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const dialogRef = useDialogFocus<HTMLElement>(onClose)
   const [payload, setPayload] = useState<DishInsightsPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const insights = useMemo(() => extractDishInsights(payload?.sample ?? null), [payload])
@@ -91,7 +93,7 @@ export function DishInsightsViewer({ onClose }: { onClose: () => void }): React.
 
   return (
     <div className="modal-backdrop insights-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="insights-viewer">
+      <section ref={dialogRef} className="insights-viewer" role="dialog" aria-modal="true" aria-label="Dish insights" tabIndex={-1}>
         <header className="insights-header">
           <div>
             <div className="eyebrow">LOCAL DISH INTELLIGENCE</div>

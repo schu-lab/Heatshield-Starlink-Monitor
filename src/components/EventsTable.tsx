@@ -1,24 +1,27 @@
 import { useState } from 'react'
 import { BellRing } from 'lucide-react'
-import { isNativeAlertType, titleForNativeAlertType } from '../../shared/alertRules'
+import type { RecoverySummary } from '../../shared/incidents'
 import type { EventRecord, Settings } from '../../shared/types'
+import { eventTitle } from '../lib/events'
 import { formatDateTime, formatDuration } from '../lib/format'
-import { MarkerDetailModal } from './ExplainerModal'
+import { IncidentModal } from './IncidentModal'
 
 export function EventsTable({
   events,
-  settings
+  settings,
+  recovery
 }: {
   events: EventRecord[]
   settings?: Settings | null
+  recovery?: RecoverySummary | null
 }): React.JSX.Element {
   const [selectedEvent, setSelectedEvent] = useState<EventRecord | null>(null)
   return (
-    <section className="panel events-panel">
+    <section id="recent-events" className="panel events-panel">
       <div className="panel-header">
         <div>
           <div className="section-title"><BellRing size={16} /> Recent events</div>
-          <div className="section-subtitle">Alert lifecycle is persisted across restarts</div>
+          <div className="section-subtitle">{recoveryLine(recovery)}</div>
         </div>
         <span className="count-badge">{events.length}</span>
       </div>
@@ -52,20 +55,18 @@ export function EventsTable({
         </table>
       </div>
       {selectedEvent && (
-        <MarkerDetailModal
-          detail={{ type: 'alert-event', event: selectedEvent }}
-          settings={settings ?? undefined}
-          onClose={() => setSelectedEvent(null)}
-        />
+        <IncidentModal event={selectedEvent} settings={settings} onClose={() => setSelectedEvent(null)} />
       )}
     </section>
   )
 }
 
-function eventTitle(event: EventRecord): string {
-  return isNativeAlertType(event.type) ? titleForNativeAlertType(event.type) : humanize(event.type)
-}
-
-function humanize(value: string): string {
-  return value.replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase())
+// Recovery headline for the panel subtitle: the "how does this dish usually
+// recover" number, or the plain description when there were no shutdowns.
+function recoveryLine(recovery?: RecoverySummary | null): string {
+  if (!recovery || recovery.shutdownCount === 0) return 'Alert lifecycle is persisted · click a row for incident forensics'
+  if (recovery.medianCooldownSeconds === null) {
+    return `${recovery.shutdownCount} thermal shutdown${recovery.shutdownCount === 1 ? '' : 's'} · none recovered yet`
+  }
+  return `Median cooldown after shutdown: ${formatDuration(recovery.medianCooldownSeconds)} · ${recovery.shutdownCount} in range`
 }

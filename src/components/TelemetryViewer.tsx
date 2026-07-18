@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Database, X } from 'lucide-react'
 import type { SamplePage, StoredSample, ViewerRangeKey } from '../../shared/types'
 import { formatDateTime, formatDuration, formatNumber } from '../lib/format'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 const RANGES: Array<{ key: ViewerRangeKey; label: string }> = [
   { key: '6h', label: '6 hours' },
@@ -18,6 +19,7 @@ export function TelemetryViewer({ onClose }: { onClose: () => void }): React.JSX
   const [selected, setSelected] = useState<StoredSample | null>(null)
   const [loading, setLoading] = useState(true)
   const pageSize = 50
+  const dialogRef = useDialogFocus<HTMLElement>(onClose)
 
   useEffect(() => {
     let active = true
@@ -42,7 +44,7 @@ export function TelemetryViewer({ onClose }: { onClose: () => void }): React.JSX
       className="modal-backdrop telemetry-backdrop"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
-      <section className="telemetry-viewer">
+      <section ref={dialogRef} className="telemetry-viewer" role="dialog" aria-modal="true" aria-label="Recorded telemetry" tabIndex={-1}>
         <header className="telemetry-header">
           <div>
             <div className="eyebrow">SQLITE ARCHIVE</div>

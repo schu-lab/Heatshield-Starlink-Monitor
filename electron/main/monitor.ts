@@ -5,6 +5,7 @@ import { parseDishLocation } from '../../shared/location'
 import { AlertEngine } from './alerts'
 import { GRPC_PERMISSION_DENIED, GrpcCallError, StarlinkCollector } from './collector'
 import { HeatshieldDatabase } from './database'
+import { logger } from './logger'
 
 const LOCATION_POLL_MS = 5 * 60_000
 const RETENTION_PURGE_MS = 60 * 60_000
@@ -113,7 +114,7 @@ export class MonitorService {
       this.pollsOk += 1
       void this.updateLocation(settings)
     } catch (error) {
-      console.error('Starlink collection failed:', error)
+      logger.error('Starlink collection failed:', error)
       sample = unreachableSample(error, previous)
       this.collectorMessage = `Dish unreachable · ${error instanceof Error ? error.message : String(error)}`
       this.lastFailureAt = new Date().toISOString()
@@ -163,7 +164,7 @@ export class MonitorService {
     if (now - this.lastRetentionPurge < RETENTION_PURGE_MS) return
     this.lastRetentionPurge = now
     const removed = this.database.purgeExpiredSamples(settings.retentionDays, now)
-    if (removed > 0) console.info(`Retention: removed ${removed} samples older than ${settings.retentionDays} days`)
+    if (removed > 0) logger.info(`Retention: removed ${removed} samples older than ${settings.retentionDays} days`)
   }
 
   private async updateLocation(settings: Settings): Promise<void> {

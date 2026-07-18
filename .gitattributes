@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.db binary
+*.gz binary
+*.zip binary
+*.dmg binary
+*.exe binary
+*.AppImage binary

@@ -14,11 +14,11 @@ exact filenames so the main [`README.md`](../../README.md) picks them up:
 
 | Filename | What to capture |
 | --- | --- |
-| `dashboard.png` | The main telemetry console — health cards on the left, throughput/latency/drop/power charts in the center, thermal ribbon below. |
+| `dashboard.png` | The current v0.1.4 telemetry console — version badge, stacked live timestamp, health-aware current-session bar, compact actions, charts, downtime, and thermal ribbon. |
 | `overheat-markers.png` | The four-chart grid during a thermal event, showing the orange throttle and red shutdown markers. |
 | `thermal-ribbon.png` | The daily-aligned thermal ribbon (3d or 7d range) showing a recurring pattern (the signature view). |
 | `insights-skymap.png` | The **Insights** view with the SNR obstruction sky map and dish hardware/firmware panel. Needs a live dish. |
-| `telemetry-viewer.png` | The **Telemetry** viewer with a row selected to show normalized flags and raw gRPC payload. |
+| `telemetry-viewer.png` | The **Telemetry** viewer with a row selected to show normalized flags and the stored, history-trimmed gRPC payload snapshot. |
 | `pdf-report.png` | A page of an exported **PDF Report** (health score + findings). |
 
 Tips for clean captures:
@@ -29,19 +29,21 @@ Tips for clean captures:
 
 ## Before committing a screenshot
 
-Heatshield does not store coordinates (the `latitude`/`longitude` columns are
-unused on current firmware, and the raw payload carries only `gpsStats`
-satellite counts), but a few things still leak:
+Heatshield can store coordinates. When `get_location` is permitted, its latest
+fix is written to subsequent sample rows; manual coordinates and the local API
+token are stored in Settings. A few things can leak in screenshots and exports:
 
-- **Dish GPS card.** The status sidebar shows live coordinates whenever the
-  collector is running. Stop the collector, or crop/blur that card.
+- **Dish GPS card.** The status sidebar shows live coordinates whenever a fix
+  is available. Crop or blur that card.
 - **Manual coordinates.** Settings shows any you have set.
+- **Local API token.** Settings reveals the bearer token after the API starts.
 - **Router hardware IDs.** `Router-…` strings appear in the Insights router
   list, in the telemetry viewer's flags and payload panes, and in exported
   reports. Redact them.
 - **Database path.** The footer shows your real user profile path.
 
-The current screenshots have router IDs replaced with `Router-REDACTED` and the
-footer path normalized to `C:\Users\you\AppData\Roaming\heatshield\heatshield.db`.
-Nothing else in them is altered — the telemetry, timestamps, markers, findings
-and health scores are exactly what the app rendered from recorded samples.
+The current screenshots have router IDs replaced with `Router-REDACTED` where
+visible and the footer path normalized to
+`C:\Users\you\AppData\Roaming\heatshield\heatshield.db`. Nothing else in them is
+altered — the telemetry, timestamps, markers, findings and health scores are
+exactly what the app rendered from recorded samples.

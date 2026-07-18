@@ -3,6 +3,7 @@ import { Activity, Globe, Layers, Network, RefreshCw, Terminal, X } from 'lucide
 import { validateHost, waterfallSegments } from '../../shared/diagnostics'
 import type { DnsLookupResult, LatencyWaterfall, PingRunResult } from '../../shared/types'
 import { formatNumber } from '../lib/format'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 type BusyTool = 'ping' | 'traceroute' | 'dns' | null
 
@@ -71,10 +72,11 @@ export function DiagnosticsModal({ onClose, dishHost }: { onClose: () => void; d
     void window.heatshield.cancelDiagnostics()
     onClose()
   }
+  const dialogRef = useDialogFocus<HTMLElement>(close)
 
   return (
     <div className="modal-backdrop telemetry-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      <section className="diag-panel">
+      <section ref={dialogRef} className="diag-panel" role="dialog" aria-modal="true" aria-label="Network diagnostics" tabIndex={-1}>
         <header className="insights-header speedtest-header">
           <div>
             <div className="eyebrow">NETWORK DIAGNOSTICS</div>

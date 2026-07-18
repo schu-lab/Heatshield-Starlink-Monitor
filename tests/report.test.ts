@@ -42,11 +42,42 @@ describe('health report generation', () => {
   })
 
   it('renders report sections and escaped finding evidence', () => {
+    const current = sample(1, '2026-07-06T11:55:00.000Z', true, 35, {
+      status: {
+        dishGetStatus: {
+          deviceInfo: {
+            hardwareVersion: 'mini_prod2',
+            softwareVersion: '2026.06.24.mr81570',
+            countryCode: 'US',
+            bootcount: 194
+          },
+          obstructionStats: {
+            fractionObstructed: 0.075,
+            validS: 43_260,
+            timeObstructed: 0.00119,
+            patchesValid: 5439
+          },
+          alignmentStats: {
+            boresightAzimuthDeg: -49,
+            boresightElevationDeg: 88.9,
+            desiredBoresightAzimuthDeg: -32.9,
+            desiredBoresightElevationDeg: 25.7,
+            tiltAngleDeg: 2.2,
+            attitudeUncertaintyDeg: 0.92,
+            attitudeEstimationState: 'FILTER_CONVERGED'
+          },
+          gpsStats: { gpsValid: true, gpsSats: 17, pntFilterConvergenceState: 'FILTER_CONVERGED' },
+          connectedRouters: ['router-1'],
+          downstreamRouters: { 'router-1': { role: 'CONTROLLER' } },
+          initializationDurationSeconds: { rfReady: 24, stableConnection: 59 }
+        }
+      }
+    })
     const report = buildHealthReportData({
       windowLabel: '24h',
       windowStartMs: Date.parse('2026-07-05T12:00:00.000Z'),
       generatedAt: new Date('2026-07-06T12:00:00.000Z'),
-      samples: [sample(1, '2026-07-06T11:55:00.000Z', true, 35)],
+      samples: [current],
       events: [
         eventRecord({
           id: 1,
@@ -58,7 +89,15 @@ describe('health report generation', () => {
         })
       ],
       settings: DEFAULT_SETTINGS,
-      current: sample(1, '2026-07-06T11:55:00.000Z', true, 35)
+      current,
+      obstructionMap: {
+        snr: [1, 0.7, 0.4, 0.1],
+        numRows: 2,
+        numCols: 2,
+        minElevationDeg: 25,
+        maxThetaDeg: 65,
+        referenceFrame: 'FRAME_UT'
+      }
     })
 
     const html = renderHealthReportHtml(report)
@@ -67,10 +106,35 @@ describe('health report generation', () => {
     expect(html).toContain('Telemetry health metrics')
     expect(html).toContain('Event timeline')
     expect(html).toContain('Thermal &lt;shutdown&gt; detected')
+    expect(html).toContain('<span>Time window</span><b>24h</b>')
+    expect(html).toContain(`<span><i>Start</i><strong>${localDateTime('2026-07-05T12:00:00.000Z')}</strong></span>`)
+    expect(html).toContain(`<span><i>End</i><strong>${localDateTime('2026-07-06T12:00:00.000Z')}</strong></span>`)
+    expect(html).toContain(localDateTime('2026-07-06T11:00:00.000Z'))
+    expect(html).toContain('Time share of the report window by link state')
+    expect(html).toContain('<i>Thermal shutdown</i>')
+    expect(html).toContain('Dish insights')
+    expect(html).toContain('mini_prod2')
+    expect(html).toContain('Position lock ready')
+    expect(html).toContain('Connected Starlink routers')
+    expect(html).toContain('Boot sequence')
+    expect(html).toContain('Reduced obstruction SNR map')
   })
 })
 
-function sample(id: number, timestamp: string, reachable: boolean, latencyMs: number | null): StoredSample {
+// Mirrors the report's human-readable timestamp format so assertions hold in
+// any timezone the test host runs in.
+function localDateTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit'
+  }).format(new Date(iso))
+}
+
+function sample(id: number, timestamp: string, reachable: boolean, latencyMs: number | null, raw: unknown = {}): StoredSample {
   return {
     id,
     timestamp,
@@ -86,7 +150,7 @@ function sample(id: number, timestamp: string, reachable: boolean, latencyMs: nu
     thermal_state: 0,
     thermal_flags: {},
     flags: {},
-    raw: {}
+    raw
   }
 }
 
