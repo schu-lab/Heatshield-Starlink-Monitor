@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const PNG_SIZE = 256
+const PNG_SIZE = 512
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 const SCALE = 4
 const GLYPH_SIZE_RATIO = 20 / 36
