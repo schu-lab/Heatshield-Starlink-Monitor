@@ -277,7 +277,10 @@ test.describe.serial('Heatshield Electron application', () => {
     await page.getByRole('button', { name: 'Export CSV' }).click()
     await expect.poll(() => (existsSync(csvPath) ? readFileSync(csvPath, 'utf8') : '')).toContain('timestamp')
     await page.getByRole('button', { name: 'PDF Report' }).click()
-    await expect.poll(() => (existsSync(pdfPath) ? readFileSync(pdfPath).subarray(0, 4).toString() : '')).toBe('%PDF')
+    await expect.poll(
+      () => (existsSync(pdfPath) ? readFileSync(pdfPath).subarray(0, 4).toString() : ''),
+      { timeout: 15_000 }
+    ).toBe('%PDF')
 
     const originalUrl = page.url()
     await page.evaluate(() => {

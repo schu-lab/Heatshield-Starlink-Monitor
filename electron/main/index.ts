@@ -19,6 +19,7 @@ import {
   type DebugDiagnostics,
   type DebugInfo,
   type RangeKey,
+  type Sample,
   type Settings,
   type SkySnapshot,
   type StoredSample,
@@ -55,6 +56,32 @@ let apiError: string | null = null
 let mainWindow: BrowserWindow | null = null
 
 const APP_ICON = join(__dirname, '../../resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
+const E2E_MODE = process.env.HEATSHIELD_E2E === '1'
+
+// Hosted CI has no route to a Starlink dish. Give E2E runs one deterministic
+// persisted sample and keep the live collector stopped so UI assertions never
+// depend on the developer's LAN or on connection-failure timing.
+function seedE2eSample(): void {
+  if (!E2E_MODE || database.latestSample()) return
+  const sample: Sample = {
+    timestamp: new Date().toISOString(),
+    reachable: true,
+    dish_state: 'CONNECTED',
+    uptime_seconds: 14 * 60 * 60,
+    down_mbps: 0.3,
+    up_mbps: 0.1,
+    latency_ms: 31,
+    drop_rate: 3,
+    obstruction_pct: 8,
+    power_watts: 21,
+    temperature_celsius: null,
+    thermal_state: 0,
+    thermal_flags: {},
+    flags: {},
+    raw: { source: 'heatshield_e2e_fixture' }
+  }
+  database.insertSample(sample)
+}
 
 function showMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -638,7 +665,7 @@ async function renderPdf(html: string): Promise<Buffer> {
 // Two instances would run two collectors against the same database; the
 // second launch hands off to the first and exits. Isolated packaged smoke
 // tests opt out explicitly and always use a temporary user-data directory.
-const hasSingleInstanceLock = process.env.HEATSHIELD_E2E === '1' || app.requestSingleInstanceLock()
+const hasSingleInstanceLock = E2E_MODE || app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) {
   app.quit()
 } else {
@@ -648,6 +675,7 @@ if (!hasSingleInstanceLock) {
     electronApp.setAppUserModelId('local.heatshield.monitor')
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
     database = new HeatshieldDatabase(join(app.getPath('userData'), 'heatshield.db'))
+    seedE2eSample()
     monitor = new MonitorService(database)
     speedTest = new SpeedTestEngine()
     diagnostics = new DiagnosticsService()
@@ -671,7 +699,7 @@ if (!hasSingleInstanceLock) {
     // way, and the window appears on demand from the tray or a second launch.
     if (!wasLaunchedHidden()) createWindow()
     tray.init()
-    monitor.start()
+    if (!E2E_MODE) monitor.start()
     void syncApiServer()
     syncLoginItem(database.getSettings())
 
