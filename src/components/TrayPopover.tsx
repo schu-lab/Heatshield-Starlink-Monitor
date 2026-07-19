@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ExternalLink, Pause, Play, ShieldCheck } from 'lucide-react'
+import { scoreLabel, scoreTone, type ScorePenalty } from '../../shared/score'
 import type { DashboardData, StoredSample } from '../../shared/types'
 import { formatNumber } from '../lib/format'
 
@@ -28,12 +29,17 @@ export function TrayPopover(): React.JSX.Element {
 
   const current = data?.current ?? null
   const samples = data?.samples ?? []
-  const reachablePct = samples.length
-    ? (samples.filter((sample) => sample.reachable).length / samples.length) * 100
-    : null
   const avgPower = averageOf(samples, 'power_watts')
   const kwhPerDay = avgPower === null ? null : (avgPower * 24) / 1000
-  const tone = healthTone(current, data?.collectorRunning ?? false)
+  // The same live health score the dashboard sidebar shows, rather than a
+  // second opinion computed here. A raw reachability percentage read as alarming
+  // next to a nominal status line, because it counts every failed poll over the
+  // window while the status line describes only the newest sample.
+  const health = data?.health ?? null
+  const collectorRunning = data?.collectorRunning ?? false
+  const score = health?.score ?? null
+  const tone = !collectorRunning || score === null ? 'idle' : scoreTone(score)
+  const topPenalty = health?.penalties.slice().sort((a, b) => b.points - a.points)[0] ?? null
 
   const toggleCollector = async (): Promise<void> => {
     await window.heatshield.setCollectorRunning(!data?.collectorRunning)
@@ -52,12 +58,13 @@ export function TrayPopover(): React.JSX.Element {
       </header>
 
       <div className="tray-ring-row">
-        <HealthRing pct={reachablePct} tone={tone} />
+        <HealthRing score={score} tone={tone} />
         <div className="tray-ring-meta">
-          <strong className={`tray-state-${tone}`}>{stateLabel(current, data?.collectorRunning ?? false)}</strong>
+          <strong className={`tray-state-${tone}`}>{stateLabel(current, collectorRunning)}</strong>
           <span>{formatNumber(current?.latency_ms, 0, ' ms')} latency</span>
           <span>{formatNumber(current?.obstruction_pct, 2, '%')} obstructed</span>
-          <span>reach {formatNumber(reachablePct, 0, '%')} · 6h</span>
+          {/* Why the score is not 100, rather than a bare percentage. */}
+          <span>{scoreDetail(collectorRunning, score, topPenalty)}</span>
         </div>
       </div>
 
@@ -85,12 +92,17 @@ export function TrayPopover(): React.JSX.Element {
   )
 }
 
-function HealthRing({ pct, tone }: { pct: number | null; tone: string }): React.JSX.Element {
+function HealthRing({ score, tone }: { score: number | null; tone: string }): React.JSX.Element {
   const radius = 44
   const circumference = 2 * Math.PI * radius
-  const fraction = pct === null ? 0 : Math.max(0, Math.min(1, pct / 100))
+  const fraction = score === null ? 0 : Math.max(0, Math.min(1, score / 100))
   return (
-    <svg className={`tray-ring ring-${tone}`} viewBox="0 0 110 110" role="img" aria-label="Reachability ring">
+    <svg
+      className={`tray-ring ring-${tone}`}
+      viewBox="0 0 110 110"
+      role="img"
+      aria-label={score === null ? 'Health score unavailable' : `Health score ${score} out of 100`}
+    >
       <circle className="tray-ring-track" cx="55" cy="55" r={radius} />
       <circle
         className="tray-ring-value"
@@ -102,11 +114,18 @@ function HealthRing({ pct, tone }: { pct: number | null; tone: string }): React.
         transform="rotate(-90 55 55)"
       />
       <text x="55" y="52" textAnchor="middle" className="tray-ring-pct">
-        {pct === null ? '—' : `${Math.round(pct)}%`}
+        {score === null ? '—' : score}
       </text>
-      <text x="55" y="66" textAnchor="middle" className="tray-ring-caption">reachable</text>
+      <text x="55" y="66" textAnchor="middle" className="tray-ring-caption">health</text>
     </svg>
   )
+}
+
+function scoreDetail(collectorRunning: boolean, score: number | null, topPenalty: ScorePenalty | null): string {
+  if (!collectorRunning) return 'collection paused'
+  if (score === null) return 'awaiting first sample'
+  if (!topPenalty) return `${scoreLabel(score)} · no deductions`
+  return `${scoreLabel(score)} · −${topPenalty.points} ${topPenalty.label.toLowerCase()}`
 }
 
 function Sparkline({
@@ -151,13 +170,6 @@ function Sparkline({
 function averageOf(samples: StoredSample[], key: 'power_watts'): number | null {
   const values = samples.map((sample) => sample[key]).filter((value): value is number => value !== null)
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
-}
-
-function healthTone(current: StoredSample | null, collectorRunning: boolean): string {
-  if (!collectorRunning || !current) return 'idle'
-  if (!current.reachable || current.thermal_state === 3) return 'bad'
-  if (current.thermal_state > 0) return 'warn'
-  return 'good'
 }
 
 function stateLabel(current: StoredSample | null, collectorRunning: boolean): string {
