@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, BellRing, Flag, MailOpen, X } from 'lucide-react'
 import type { EventRecord, Settings } from '../../shared/types'
+import { useLongPress } from '../hooks/useLongPress'
 import { eventTitle } from '../lib/events'
 import { formatDateTime, formatDuration } from '../lib/format'
 import { IncidentModal } from './IncidentModal'
@@ -151,21 +152,40 @@ export function NotificationCenter({
     storeEventIds(FLAGGED_EVENT_IDS_KEY, next)
   }
 
-  const openContextMenu = (event: React.MouseEvent<HTMLButtonElement>, item: EventRecord): void => {
-    event.preventDefault()
-    event.stopPropagation()
+  // Shared by right-click and press-and-hold, which arrive with different
+  // event objects and at different times.
+  const openContextMenuAt = (
+    trigger: HTMLButtonElement,
+    pointerX: number,
+    pointerY: number,
+    item: EventRecord
+  ): void => {
     const popoverBounds = popoverRef.current?.getBoundingClientRect()
     if (!popoverBounds) return
-    const triggerBounds = event.currentTarget.getBoundingClientRect()
-    const pointerX = event.clientX || triggerBounds.right - 8
-    const pointerY = event.clientY || triggerBounds.top + 12
     setContextMenu({
       event: item,
       left: Math.max(8, Math.min(pointerX - popoverBounds.left, popoverBounds.width - 184)),
       top: Math.max(8, Math.min(pointerY - popoverBounds.top, popoverBounds.height - 82)),
-      trigger: event.currentTarget
+      trigger
     })
   }
+
+  const openContextMenu = (event: React.MouseEvent<HTMLButtonElement>, item: EventRecord): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    const triggerBounds = event.currentTarget.getBoundingClientRect()
+    openContextMenuAt(
+      event.currentTarget,
+      event.clientX || triggerBounds.right - 8,
+      event.clientY || triggerBounds.top + 12,
+      item
+    )
+  }
+
+  // Touch has no right-click, so press-and-hold opens the same menu.
+  const longPress = useLongPress<HTMLButtonElement, EventRecord>((origin, item) =>
+    openContextMenuAt(origin.target, origin.clientX, origin.clientY, item)
+  )
 
   const closeContextMenu = (): void => {
     const contextTrigger = contextMenu?.trigger
@@ -237,10 +257,16 @@ export function NotificationCenter({
                   type="button"
                   className={`notification-item ${unread ? 'unread' : ''} ${flagged ? 'flagged' : ''}`}
                   key={event.id}
-                  onClick={() => openEvent(event)}
+                  // A touch release still delivers a click after the hold has
+                  // opened the menu; that click must not also open the event.
+                  onClick={() => {
+                    if (longPress.consumeTriggered()) return
+                    openEvent(event)
+                  }}
                   onContextMenu={(contextEvent) => openContextMenu(contextEvent, event)}
+                  {...longPress.handlersFor(event)}
                   aria-haspopup="menu"
-                  aria-label={`Open details for ${eventTitle(event)}${unread ? ', unread' : ''}${flagged ? ', flagged' : ''}`}
+                  aria-label={`Open details for ${eventTitle(event)}${unread ? ', unread' : ''}${flagged ? ', flagged' : ''}. Press and hold or right-click for options.`}
                 >
                   <span className={`severity-dot ${event.severity}`} />
                   <span className="notification-item-body">

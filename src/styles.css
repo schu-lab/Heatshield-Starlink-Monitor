@@ -167,6 +167,9 @@ button, input, select, summary { touch-action: manipulation; }
 .notification-list { max-height: min(430px, calc(100vh - 180px)); overflow: auto; scrollbar-width: thin; }
 .notification-item { display: grid; grid-template-columns: 7px minmax(0, 1fr); gap: 9px; width: 100%; padding: 11px 15px; color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line-soft); text-align: left; cursor: pointer; }
 .notification-item:hover, .notification-item:focus-visible { background: rgba(64, 224, 193, .045); outline: none; }
+/* Held on a touchscreen: confirm the press is registering before the menu
+   opens, so the hold does not read as an unresponsive tap. */
+.notification-item.long-pressing { background: rgba(64, 224, 193, .1); transition: background 120ms ease-in; }
 .notification-item.unread { background: rgba(94, 168, 255, .045); box-shadow: inset 2px 0 var(--blue); }
 .notification-item.unread:hover, .notification-item.unread:focus-visible { background: rgba(94, 168, 255, .085); }
 .notification-item.flagged { box-shadow: inset 2px 0 var(--orange); }
@@ -1576,6 +1579,9 @@ html.drag-scrolling, html.drag-scrolling * { cursor: grabbing !important; user-s
 .good-box b { color: var(--cyan); }
 .bad-box { border-color: rgba(255, 92, 112, .25); background: rgba(255, 92, 112, .05); }
 .bad-box b { color: var(--red); }
+/* Expected-but-limited behavior, not a fault: amber rather than red. */
+.notice-box { border-color: rgba(255, 180, 84, .25); background: rgba(255, 180, 84, .05); }
+.notice-box b { color: var(--orange); }
 .alert-rule-block { margin-top: 8px; padding: 11px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .alert-rule-block:first-child { margin-top: 0; }
 .alert-rule-head { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }

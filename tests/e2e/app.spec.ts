@@ -152,6 +152,68 @@ test.describe.serial('Heatshield Electron application', () => {
     await page.keyboard.press('Escape')
   })
 
+  test('opens notification actions with a touch press and hold', async () => {
+    await page.locator('.notification-trigger').click()
+    const item = page.locator('.notification-item').filter({ hasText: 'Context menu test event' })
+    await expect(item).toBeVisible()
+
+    // A touchscreen has no right-click, so holding an item has to reach the
+    // same menu. Driven with real PointerEvents because Playwright's click
+    // helpers report as a mouse.
+    const held = await page.evaluate(async () => {
+      const target = [...document.querySelectorAll<HTMLElement>('.notification-item')].find((node) =>
+        node.textContent?.includes('Context menu test event')
+      )
+      if (!target) return null
+      const bounds = target.getBoundingClientRect()
+      const options = {
+        bubbles: true,
+        cancelable: true,
+        isPrimary: true,
+        pointerId: 77,
+        pointerType: 'touch',
+        clientX: Math.round(bounds.left + 40),
+        clientY: Math.round(bounds.top + 20)
+      }
+      target.dispatchEvent(new PointerEvent('pointerdown', options))
+      const pressedFeedback = target.classList.contains('long-pressing')
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 700))
+      const menuOpen = document.querySelector('[role="menu"]') !== null
+      target.dispatchEvent(new PointerEvent('pointerup', options))
+      // The release still delivers a click, which must not open the event too.
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      return { pressedFeedback, menuOpen }
+    })
+    expect(held).toEqual({ pressedFeedback: true, menuOpen: true })
+
+    const menu = page.getByRole('menu', { name: /Actions for/ })
+    await expect(menu).toBeVisible()
+    await menu.getByRole('menuitem', { name: 'Mark as unread' }).click()
+    await expect(page.locator('.notification-trigger')).toHaveAttribute('aria-label', 'Event notifications: 1 unread')
+    await page.keyboard.press('Escape')
+  })
+
+  test('does not open the actions menu when a hold turns into a scroll', async () => {
+    await page.locator('.notification-trigger').click()
+    const moved = await page.evaluate(async () => {
+      const target = document.querySelector<HTMLElement>('.notification-item')
+      if (!target) return null
+      const bounds = target.getBoundingClientRect()
+      const base = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 78, pointerType: 'touch' }
+      const x = Math.round(bounds.left + 40)
+      const y = Math.round(bounds.top + 20)
+      target.dispatchEvent(new PointerEvent('pointerdown', { ...base, clientX: x, clientY: y }))
+      // Travelling further than the cancel distance means a scroll, not a hold.
+      target.dispatchEvent(new PointerEvent('pointermove', { ...base, clientX: x, clientY: y + 40 }))
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 700))
+      const menuOpen = document.querySelector('[role="menu"]') !== null
+      target.dispatchEvent(new PointerEvent('pointerup', { ...base, clientX: x, clientY: y + 40 }))
+      return { menuOpen }
+    })
+    expect(moved).toEqual({ menuOpen: false })
+    await page.keyboard.press('Escape')
+  })
+
   test('expands a time-series chart into an operator view', async () => {
     const expand = page.getByRole('button', { name: 'Expand Throughput chart' })
     await page.getByRole('img', { name: 'Throughput time series' }).click({ position: { x: 200, y: 80 } })
