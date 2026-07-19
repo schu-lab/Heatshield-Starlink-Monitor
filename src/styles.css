@@ -1616,15 +1616,20 @@ html.drag-scrolling, html.drag-scrolling * { cursor: grabbing !important; user-s
 .threshold-group.clickable:hover .threshold-line { opacity: 1; }
 
 /* Tray popover */
+/* min-height rather than height: the popover window is sized to this content,
+   so the column has to be free to report its natural height. A fixed 100vh
+   silently clipped whatever did not fit - the actions row first, since it sits
+   at the end of the column. */
 .tray-pop {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  height: 100vh;
+  min-height: 100vh;
   padding: 14px;
   background: #080d12;
-  overflow: hidden;
+  overflow-y: auto;
 }
+.tray-head, .tray-ring-row, .tray-sparks, .tray-power, .tray-actions { flex-shrink: 0; }
 .tray-head { display: flex; align-items: center; gap: 10px; }
 .tray-head > div { flex: 1; min-width: 0; }
 .tray-head strong { display: block; font-size: 12px; letter-spacing: .08em; }
