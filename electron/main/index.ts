@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron'
 import { join, resolve } from 'node:path'
 import { copyFile, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
@@ -762,6 +762,12 @@ if (!hasSingleInstanceLock) {
 
   app.whenReady().then(() => {
     electronApp.setAppUserModelId('local.heatshield.monitor')
+    // autoHideMenuBar only parks the default menu behind Alt - the menu still
+    // exists and some Linux desktops render it regardless, which cost a row of
+    // an 800px Steam Deck panel that has none to spare. macOS keeps its menu:
+    // there it lives in the system bar rather than the window and carries the
+    // standard Quit and clipboard accelerators.
+    if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
     database = new HeatshieldDatabase(join(app.getPath('userData'), 'heatshield.db'))
     seedE2eSample()
