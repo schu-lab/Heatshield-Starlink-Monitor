@@ -15,9 +15,9 @@ Notable user-facing and operational changes are recorded here. Heatshield uses
 - 14-day and 30-day dashboard, telemetry, and API ranges, aggregated inside
   SQLite so long windows stay responsive on Raspberry Pi hardware.
 - Steam Deck kiosk support: the compact operator layout now covers the
-  1280x800 panel, with AppImage build, desktop launcher, and X11 session notes
-  in the README. SteamOS Desktop Mode runs KDE on X11, so unlike the Raspberry
-  Pi it must not be launched with `--ozone-platform=wayland`.
+  1280x800 panel, with AppImage build and desktop-launcher notes in the README.
+  Electron 39 follows the active Linux display session automatically, including
+  the Wayland default in SteamOS 3.8 and the optional X11 session.
 
 ### Changed
 

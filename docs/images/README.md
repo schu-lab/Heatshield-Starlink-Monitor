@@ -6,17 +6,20 @@
 | --- | --- |
 | `Starlink-Mini-Overheat-Status.jpg` | The official Starlink app reporting the Mini as *Offline · Overheated* — the entire diagnosis it offers. |
 | `Thermal-Starlink-Mini.jpg` | A thermal camera image of the same dish, panel face at 58.2 °C. |
+| `heatshield-hardware-platforms.jpg` | Heatshield running on a Steam Deck and the Raspberry Pi touchscreen tablet. |
+| `raspberry-pi-tablet.jpg` | The Raspberry Pi 4 and ROADOM 10.1-inch touchscreen in its tablet enclosure. |
+| `steam-deck.jpg` | Heatshield running at the Steam Deck panel's logical 1280x800 resolution. |
 
 ## App screenshots
 
-All of these are captured from a real dish and a real SQLite database. Use these
-exact filenames so the main [`README.md`](../../README.md) picks them up:
+All of these are captured from a real dish and a real SQLite database. Each is
+embedded in the main [`README.md`](../../README.md) as part of the product story.
 
 | Filename | What to capture |
 | --- | --- |
 | `raspberry-pi-kiosk.png` | The live 1024x600 Raspberry Pi touchscreen kiosk with the Zulu clock, version badge, touch controls, and 30-day telemetry selected. |
 | `steam-deck-kiosk.gif` | A recording of the Steam Deck kiosk: tapping the desktop launcher, then scrolling the dashboard by touch. |
-| `dashboard.png` | The current v0.1.5 telemetry console — version badge, stacked live timestamp, health-aware current-session bar, compact actions, charts, downtime, and thermal ribbon. |
+| `dashboard.png` | The desktop telemetry console with its health-aware current-session bar, charts, downtime, and thermal ribbon. |
 | `overheat-markers.png` | The four-chart grid during a thermal event, showing the orange throttle and red shutdown markers. |
 | `thermal-ribbon.png` | The daily-aligned thermal ribbon (3d or 7d range) showing a recurring pattern (the signature view). |
 | `insights-skymap.png` | The **Insights** view with the SNR obstruction sky map and dish hardware/firmware panel. Needs a live dish. |
@@ -28,6 +31,9 @@ Tips for clean captures:
 - Run the app against a live dish so charts and cards contain real data.
 - Use the app's own window (no desktop clutter); crop to the window.
 - Desktop captures should be roughly 1400–1800 px wide. Keep the Raspberry Pi kiosk capture at its native 1024x600 resolution.
+- Strip EXIF and other camera metadata from hardware photographs before committing
+  them. Review the full-resolution display text even when it is unreadable at
+  README scale.
 
 ## Before committing a screenshot
 
