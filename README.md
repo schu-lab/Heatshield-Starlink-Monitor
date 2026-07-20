@@ -20,6 +20,7 @@ the 30-day range selected.*
 - [Why Heatshield exists](#why-heatshield-exists)
 - [Quick start](#quick-start)
 - [Raspberry Pi touchscreen kiosk](#raspberry-pi-touchscreen-kiosk)
+- [Steam Deck kiosk](#steam-deck-kiosk)
 - [Using Heatshield](#using-heatshield)
 - [Configuration](#configuration)
 - [Data, privacy, and backups](#data-privacy-and-backups)
@@ -147,6 +148,72 @@ of starting a second copy.
   touch from stopping collection.
 - The top bar keeps the application version and UTC time visible in
   `YYYY-MM-DD HH:MM:SSZ` format.
+
+## Steam Deck kiosk
+
+Heatshield also runs as a kiosk on a Steam Deck in Desktop Mode. The 1280x800
+panel gets the same compact operator layout as the Raspberry Pi touchscreen:
+finger scrolling with momentum, hidden scrollbars, large controls, the Zulu
+clock, and the guarded Quit button.
+
+![Heatshield launched from the Steam Deck desktop and scrolled by touch](docs/images/steam-deck-kiosk.gif)
+
+*Tapping the desktop launcher, then scrolling the dashboard by touch on SteamOS.*
+
+### Install and launch
+
+SteamOS has a read-only root filesystem and no Node.js, so build a Linux
+AppImage on another machine and copy it to `/home`, which survives SteamOS
+updates:
+
+```bash
+npm ci
+npm run build
+npx electron-builder --linux AppImage
+scp dist/Heatshield-*-linux-x86_64.AppImage deck@YOUR_DECK:~/Applications/Heatshield.AppImage
+ssh deck@YOUR_DECK chmod +x ~/Applications/Heatshield.AppImage
+```
+
+Building the AppImage compiles `better-sqlite3` against Electron, so the build
+machine needs a C++ toolchain (`build-essential` on Debian or Ubuntu).
+
+### Add a desktop launcher
+
+Create `~/Desktop/Heatshield.desktop` on the Deck with the following content,
+then mark it executable. Unlike the Raspberry Pi launcher, this one passes no
+`--ozone-platform` flag: SteamOS Desktop Mode runs KDE on X11, and forcing the
+Wayland backend there fails.
+
+```ini
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Heatshield
+Comment=Fullscreen Starlink Mini touchscreen monitor
+Exec=/home/deck/Applications/Heatshield.AppImage --kiosk
+Icon=/home/deck/Applications/heatshield.png
+Terminal=false
+Categories=Network;Utility;
+StartupNotify=true
+```
+
+```bash
+chmod +x ~/Desktop/Heatshield.desktop
+```
+
+Tapping the launcher while Heatshield is already running does not start a
+second copy; it restores the existing window and re-asserts fullscreen, which
+is the way back if the window is ever minimized or lost.
+
+### Notes
+
+- The Deck reaches a dish on the same network without a static route.
+- The panel is physically mounted rotated: it reports `800x1280` and the
+  compositor presents `1280x800`. The compact layout follows the logical
+  1280x800 size.
+- SteamOS suspends aggressively. A sleeping Deck still answers ping while its
+  CPU is halted, so an unreachable SSH session with a healthy ping usually
+  means suspend rather than a network fault. Collection stops while it sleeps.
 
 ## Using Heatshield
 

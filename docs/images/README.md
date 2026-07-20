@@ -15,6 +15,7 @@ exact filenames so the main [`README.md`](../../README.md) picks them up:
 | Filename | What to capture |
 | --- | --- |
 | `raspberry-pi-kiosk.png` | The live 1024x600 Raspberry Pi touchscreen kiosk with the Zulu clock, version badge, touch controls, and 30-day telemetry selected. |
+| `steam-deck-kiosk.gif` | A recording of the Steam Deck kiosk: tapping the desktop launcher, then scrolling the dashboard by touch. |
 | `dashboard.png` | The current v0.1.4 telemetry console — version badge, stacked live timestamp, health-aware current-session bar, compact actions, charts, downtime, and thermal ribbon. |
 | `overheat-markers.png` | The four-chart grid during a thermal event, showing the orange throttle and red shutdown markers. |
 | `thermal-ribbon.png` | The daily-aligned thermal ribbon (3d or 7d range) showing a recurring pattern (the signature view). |
@@ -48,3 +49,9 @@ visible and the footer path normalized to
 `C:\Users\you\AppData\Roaming\heatshield\heatshield.db`. Nothing else in them is
 altered — the telemetry, timestamps, markers, findings and health scores are
 exactly what the app rendered from recorded samples.
+
+`steam-deck-kiosk.gif` needed no redaction. It is a handheld recording of the
+Deck rather than a screen capture, and at its 640x360 source resolution no
+on-screen text survives — the sidebar, flags panel and footer are unreadable
+even upscaled. Check any replacement recording the same way before committing
+it: a screen capture, or a sharper camera, would carry all of the fields above.
