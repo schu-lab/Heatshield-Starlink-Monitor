@@ -1,6 +1,6 @@
 # Heatshield roadmap
 
-Heatshield 0.1.4 is an MVP release candidate. The core product is implemented:
+Heatshield 0.1.5 is an MVP release candidate. The core product is implemented:
 local gRPC collection, SQLite history, live health scoring, thermal and outage
 analysis, incident forensics, sessions, diagnostics, exports, a tray workflow,
 and hardened cross-platform packaging.
@@ -13,7 +13,7 @@ belongs in Git rather than an ever-growing checklist.
 - [ ] Run the full Windows, macOS, and Linux CI matrix on the release branch.
 - [ ] Confirm packaged-runtime smoke tests on all three platforms.
 - [ ] Configure Windows signing and macOS signing/notarization secrets.
-- [ ] Tag `v0.1.4` only after the release workflow is green.
+- [ ] Tag `v0.1.5` only after the release workflow is green.
 
 ## Next product priorities
 
