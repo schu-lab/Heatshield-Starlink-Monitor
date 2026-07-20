@@ -5,7 +5,7 @@ packages are ignored by Git; this guide is the only tracked file in the folder.
 
 ```text
 release/
-└── 0.1.4/                 # exact package.json version
+└── <version>/             # exact package.json version, e.g. 0.1.5
     ├── windows/           # NSIS installer (.exe) + standalone archive (.zip)
     ├── macos/             # installer (.dmg) + standalone app archive (.zip)
     └── linux/             # standalone AppImage + portable archive (.tar.gz)
@@ -16,10 +16,10 @@ SBOM, SHA-256 checksum file, and any updater metadata emitted by
 electron-builder. The version in `package.json` controls every folder and
 filename; the tag must match it with a `v` prefix.
 
-Use a normal SemVer value such as `0.1.4` for a stable release. Use a value such
-as `0.1.4-rc.1` for a release candidate. The latter is staged under
-`release/0.1.4-rc.1/`, recorded as `release-candidate` in its manifest, expects
-tag `v0.1.4-rc.1`, and is published by CI as a GitHub prerelease.
+Use a normal SemVer value such as `0.1.5` for a stable release. Use a value such
+as `0.1.5-rc.1` for a release candidate. The latter is staged under
+`release/0.1.5-rc.1/`, recorded as `release-candidate` in its manifest, expects
+tag `v0.1.5-rc.1`, and is published by CI as a GitHub prerelease.
 
 Run `npm run release:local` to rebuild the folder for the current operating
 system; the command verifies package presence, the SBOM, and every checksum

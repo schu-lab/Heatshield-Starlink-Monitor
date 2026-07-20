@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron'
 import { join, resolve } from 'node:path'
 import { copyFile, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
@@ -137,7 +137,7 @@ function createWindow(showWhenReady = true, kiosk = KIOSK_LAUNCH): void {
     width: kiosk ? Math.min(1024, workArea.width) : 1500,
     height: kiosk ? Math.min(600, workArea.height) : 980,
     minWidth: Math.min(kiosk ? 800 : 1120, workArea.width),
-    minHeight: Math.min(kiosk ? 480 : 720, workArea.height),
+    minHeight: Math.min(kiosk ? 480 : 820, workArea.height),
     kiosk,
     icon: APP_ICON,
     show: false,
@@ -762,6 +762,12 @@ if (!hasSingleInstanceLock) {
 
   app.whenReady().then(() => {
     electronApp.setAppUserModelId('local.heatshield.monitor')
+    // autoHideMenuBar only parks the default menu behind Alt - the menu still
+    // exists and some Linux desktops render it regardless, which cost a row of
+    // an 800px Steam Deck panel that has none to spare. macOS keeps its menu:
+    // there it lives in the system bar rather than the window and carries the
+    // standard Quit and clipboard accelerators.
+    if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
     database = new HeatshieldDatabase(join(app.getPath('userData'), 'heatshield.db'))
     seedE2eSample()
@@ -795,6 +801,31 @@ if (!hasSingleInstanceLock) {
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
+  }).catch((error: unknown) => {
+    // Every startup step runs inside this promise, so a database that fails
+    // its integrity check used to surface as an unhandled rejection: the
+    // process stayed up with no window and no message, which an operator
+    // reads as "Heatshield will not launch". Restore lives in Settings, and a
+    // window is precisely what this failure denies them, so the recovery
+    // route has to be offered here instead.
+    logger.error('Heatshield failed to start', error)
+    const databasePath = join(app.getPath('userData'), 'heatshield.db')
+    const reason = error instanceof Error ? error.message : String(error)
+    const choice = dialog.showMessageBoxSync({
+      type: 'error',
+      title: 'Heatshield could not start',
+      message: 'Heatshield could not open its database.',
+      detail:
+        `${reason}\n\nThe database is at:\n${databasePath}\n\n` +
+        'Restoring a backup over that file, or moving it aside to start from ' +
+        'an empty database, will let Heatshield open again. Moving it aside ' +
+        'keeps the unreadable copy for recovery rather than discarding it.',
+      buttons: ['Show database folder', 'Quit'],
+      defaultId: 0,
+      cancelId: 1
+    })
+    if (choice === 0) shell.showItemInFolder(databasePath)
+    app.quit()
   })
 }
 

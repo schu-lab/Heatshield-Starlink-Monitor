@@ -568,4 +568,48 @@ test.describe.serial('Heatshield Electron application', () => {
       text: 'Confirm quit'
     })
   })
+
+  test('gives the 1280x800 Steam Deck the compact layout', async () => {
+    await application.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0]
+      window.setMinimumSize(800, 480)
+      window.setContentSize(1280, 800)
+    })
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeLessThanOrEqual(800)
+
+    const layout = await page.evaluate(() => ({
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+      dragEnabled: document.documentElement.classList.contains('drag-scroll-enabled'),
+      sidebarScrollbar: document.querySelector<HTMLElement>('.sidebar')
+        ? getComputedStyle(document.querySelector<HTMLElement>('.sidebar')!).scrollbarWidth
+        : '',
+      clockDisplay: document.querySelector<HTMLElement>('.kiosk-clock')
+        ? getComputedStyle(document.querySelector<HTMLElement>('.kiosk-clock')!).display
+        : 'none',
+      quitHeight: document.querySelector<HTMLElement>('.quit-button')?.getBoundingClientRect().height ?? 0
+    }))
+
+    // The Deck's width clears the 1100px compact query, so only the height
+    // query can carry it. A runner whose display cannot supply that width
+    // would quietly re-test the 1024x600 path, so assert the premise before
+    // the behavior rather than reporting a pass that proved nothing.
+    test.skip(
+      layout.viewportWidth <= 1100,
+      `display too narrow to exercise the height query (got ${layout.viewportWidth}px)`
+    )
+
+    const slack = 1
+    expect(layout.dragEnabled).toBe(true)
+    expect(layout.sidebarScrollbar).toBe('none')
+    expect(layout.clockDisplay).toBe('flex')
+    expect(layout.quitHeight).toBeGreaterThanOrEqual(40 - slack)
+    expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth + slack)
+    expect(layout.scrollHeight).toBeLessThanOrEqual(layout.viewportHeight + slack)
+
+    await page.screenshot({ path: resolve('.cache/test-results/touchscreen-1280x800.png') })
+  })
 })

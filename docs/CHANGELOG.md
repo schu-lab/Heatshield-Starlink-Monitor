@@ -5,6 +5,8 @@ Notable user-facing and operational changes are recorded here. Heatshield uses
 
 ## [Unreleased]
 
+## [0.1.5] — 2026-07-19
+
 ### Added
 
 - Raspberry Pi touchscreen kiosk mode: `--kiosk` fullscreen launch, a compact
@@ -12,6 +14,10 @@ Notable user-facing and operational changes are recorded here. Heatshield uses
   mouse drag scrolling, a Zulu clock, and a confirm-to-quit control.
 - 14-day and 30-day dashboard, telemetry, and API ranges, aggregated inside
   SQLite so long windows stay responsive on Raspberry Pi hardware.
+- Steam Deck kiosk support: the compact operator layout now covers the
+  1280x800 panel, with AppImage build and desktop-launcher notes in the README.
+  Electron 39 follows the active Linux display session automatically, including
+  the Wayland default in SteamOS 3.8 and the optional X11 session.
 
 ### Changed
 
@@ -19,6 +25,12 @@ Notable user-facing and operational changes are recorded here. Heatshield uses
   30-day export no longer materializes every stored payload in memory.
 - Generated caches and test artifacts are written to `.cache/`, and
   `CHANGELOG.md`, `ROADMAP.md`, and `SECURITY.md` moved to `docs/`.
+- The default application menu is removed on Windows and Linux, where it is
+  drawn inside the window and cost a row of an 800px kiosk panel. macOS keeps
+  its menu, which lives in the system bar and carries the standard Quit and
+  clipboard accelerators.
+- Desktop windows keep a taller minimum height so resizing one never silently
+  turns on the compact kiosk layout.
 
 ### Fixed
 
@@ -32,6 +44,14 @@ Notable user-facing and operational changes are recorded here. Heatshield uses
   mode.
 - Resizing a desktop window below the compact breakpoint no longer disables
   text selection or hides the live status line and database path.
+- Heatshield now reports why it could not start. A database that failed its
+  integrity check previously left the process running with no window and no
+  message, and the restore command that would recover it lives behind the
+  window the failure denied.
+- The 7-day dashboard range no longer re-reads and re-folds every sample in its
+  window on each five-second refresh. It sat just below the SQL aggregation
+  threshold and held 17.6% of a CPU core indefinitely on a Steam Deck, against
+  3.5% for the longer 30-day range.
 
 ## [0.1.4] — 2026-07-17
 
