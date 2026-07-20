@@ -455,15 +455,32 @@ export class HeatshieldDatabase {
   // seconds once the database grew past a few hours of samples.
   dashboardSlice(range: RangeKey, now = Date.now()): { samples: StoredSample[]; ribbon: RibbonBucket[] } {
     if (isAggregatedRange(range)) return this.aggregatedDashboardSlice(range, now)
+    // 7d sits just below the aggregation threshold, so it materializes every
+    // sample in its window - 120,960 of them at a five-second interval - on
+    // every refresh. Measured on a Steam Deck that held 17.6% of a core
+    // indefinitely, against 3.5% for the aggregated 30d range it is supposed
+    // to be cheaper than. Cache the wide-bucket ranges rather than aggregating
+    // them, which keeps the extra chart detail this path exists to provide.
+    const bucketMs = RANGE_MS[range] / DASHBOARD_BUCKETS
+    const cacheable = bucketMs >= MATERIALIZED_CACHE_MIN_BUCKET_MS
+    const cacheKey = `${range}:${Math.floor(now / AGGREGATE_CACHE_MS)}`
+    if (cacheable) {
+      const cached = this.aggregateCache.get(cacheKey)
+      if (cached) return cloneAggregate(cached)
+    }
     const since = new Date(now - RANGE_MS[range]).toISOString()
     const rows = this.db
       .prepare(`SELECT ${LEAN_COLUMNS} FROM samples WHERE timestamp >= ? ORDER BY timestamp ASC, id ASC`)
       .all(since) as LeanSampleRow[]
     const samples = rows.map(rowToLeanSample)
-    return {
-      samples: downsampleForDashboard(samples, RANGE_MS[range] / DASHBOARD_BUCKETS),
+    const slice = {
+      samples: downsampleForDashboard(samples, bucketMs),
       ribbon: aggregateRibbon(samples, range, now)
     }
+    if (!cacheable) return slice
+    if (this.aggregateCache.size >= AGGREGATE_CACHE_ENTRIES) this.aggregateCache.clear()
+    this.aggregateCache.set(cacheKey, slice)
+    return cloneAggregate(slice)
   }
 
   // Long windows can contain more than half a million five-second samples.
@@ -780,6 +797,13 @@ const DASHBOARD_BUCKETS = 450
 // is indistinguishable on screen while saving a full scan every poll.
 const AGGREGATE_CACHE_MS = 60_000
 const AGGREGATE_CACHE_ENTRIES = 8
+
+// The same bargain applies below the aggregation threshold, but only where a
+// chart bucket is wide enough that a minute of staleness cannot move a plotted
+// point. At four times the cache window the error stays under a quarter of a
+// bucket, which keeps 3d and 7d cached while 6h and 24h - the ranges an
+// operator actually watches move - are recomputed on every poll.
+const MATERIALIZED_CACHE_MIN_BUCKET_MS = AGGREGATE_CACHE_MS * 4
 
 // Callers mutate the ribbon and sample arrays they receive, so hand out a copy
 // rather than letting one dashboard refresh corrupt the cached slice.

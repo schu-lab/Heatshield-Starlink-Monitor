@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HeatshieldDatabase } from '../electron/main/database'
-import type { Sample } from '../shared/types'
+import type { RangeKey, Sample } from '../shared/types'
 
 // better-sqlite3 is compiled for Electron's Node ABI (postinstall runs
 // electron-builder install-app-deps), so it may not load under the system
@@ -311,6 +311,27 @@ describe.runIf(sqliteAvailable)('HeatshieldDatabase', () => {
     expect(db.schemaVersion()).toBe(3)
     expect(db.integrityCheck()).toEqual(['ok'])
     expect(() => db.openEvent('invalid', 'warning', new Date().toISOString(), 'orphan', 999_999)).toThrow()
+  })
+
+  it('caches wide-bucket materialized ranges while live ranges stay fresh', () => {
+    const db = open()
+    const now = Date.parse('2026-07-07T12:00:00.000Z')
+    const at = (msAgo: number): string => new Date(now - msAgo).toISOString()
+    db.insertSample(makeSample(at(60 * 60 * 1000)))
+
+    const hasSpike = (range: RangeKey): boolean =>
+      db.dashboardSlice(range, now).samples.some((sample) => sample.latency_ms === 999)
+
+    expect(hasSpike('7d')).toBe(false)
+    expect(hasSpike('24h')).toBe(false)
+
+    db.insertSample({ ...makeSample(at(30 * 60 * 1000)), latency_ms: 999 })
+
+    // A 7d chart bucket spans 22 minutes, so a minute of staleness cannot move
+    // a plotted point, and recomputing it every poll measured 17.6% of a core
+    // on a Steam Deck. A 24h bucket spans three minutes and has to stay live.
+    expect(hasSpike('7d')).toBe(false)
+    expect(hasSpike('24h')).toBe(true)
   })
 
   it('creates and validates a consistent online backup', async () => {
