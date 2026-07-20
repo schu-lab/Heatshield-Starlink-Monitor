@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 
 const DRAG_THRESHOLD_PX = 6
 const COMPACT_WIDTH = 1100
-const COMPACT_HEIGHT = 700
+const COMPACT_HEIGHT = 800
 const IDLE_VELOCITY_RESET_MS = 100
 
 interface DragState {

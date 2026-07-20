@@ -1196,9 +1196,11 @@ html.drag-scrolling, html.drag-scrolling * { cursor: grabbing !important; user-s
   .hero-status-guide-grid { grid-template-columns: 1fr; }
 }
 
-/* Compact operator layout for the 1024x600 Raspberry Pi touchscreen. The
-   height query also covers wide, short dashboard panels used in kiosk mode. */
-@media (max-width: 1100px), (max-height: 700px) {
+/* Compact operator layout for handheld touch panels: the 1024x600 Raspberry Pi
+   touchscreen and the 1280x800 Steam Deck. The height query carries the Deck -
+   its width clears the 1100px query - and also covers wide, short dashboard
+   panels used in kiosk mode. */
+@media (max-width: 1100px), (max-height: 800px) {
   .app-shell { min-height: 100dvh; padding-bottom: 50px; }
   .app-shell, .app-shell * {
     -webkit-user-select: none;
@@ -1289,8 +1291,14 @@ html.drag-scrolling, html.drag-scrolling * { cursor: grabbing !important; user-s
   .boot-log { width: min(440px, calc(100vw - 40px)); min-width: 0; }
 }
 
+/* Containment half of the compact layout: caps the shell at the viewport and
+   hands the sidebar and dashboard their own scroll regions. Its height query
+   must track the compact styling query above and COMPACT_HEIGHT in
+   useDragScroll.ts - styling without containment leaves the shell on
+   min-height with no overflow cap, and the whole document scrolls as one page
+   instead of fitting the panel. */
 @media (min-width: 901px) and (max-width: 1100px),
-       (min-width: 901px) and (max-height: 700px) {
+       (min-width: 901px) and (max-height: 800px) {
   .app-shell {
     height: 100dvh;
     min-height: 0;

@@ -137,7 +137,7 @@ function createWindow(showWhenReady = true, kiosk = KIOSK_LAUNCH): void {
     width: kiosk ? Math.min(1024, workArea.width) : 1500,
     height: kiosk ? Math.min(600, workArea.height) : 980,
     minWidth: Math.min(kiosk ? 800 : 1120, workArea.width),
-    minHeight: Math.min(kiosk ? 480 : 720, workArea.height),
+    minHeight: Math.min(kiosk ? 480 : 820, workArea.height),
     kiosk,
     icon: APP_ICON,
     show: false,
