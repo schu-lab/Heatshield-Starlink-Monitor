@@ -801,6 +801,31 @@ if (!hasSingleInstanceLock) {
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
+  }).catch((error: unknown) => {
+    // Every startup step runs inside this promise, so a database that fails
+    // its integrity check used to surface as an unhandled rejection: the
+    // process stayed up with no window and no message, which an operator
+    // reads as "Heatshield will not launch". Restore lives in Settings, and a
+    // window is precisely what this failure denies them, so the recovery
+    // route has to be offered here instead.
+    logger.error('Heatshield failed to start', error)
+    const databasePath = join(app.getPath('userData'), 'heatshield.db')
+    const reason = error instanceof Error ? error.message : String(error)
+    const choice = dialog.showMessageBoxSync({
+      type: 'error',
+      title: 'Heatshield could not start',
+      message: 'Heatshield could not open its database.',
+      detail:
+        `${reason}\n\nThe database is at:\n${databasePath}\n\n` +
+        'Restoring a backup over that file, or moving it aside to start from ' +
+        'an empty database, will let Heatshield open again. Moving it aside ' +
+        'keeps the unreadable copy for recovery rather than discarding it.',
+      buttons: ['Show database folder', 'Quit'],
+      defaultId: 0,
+      cancelId: 1
+    })
+    if (choice === 0) shell.showItemInFolder(databasePath)
+    app.quit()
   })
 }
 
