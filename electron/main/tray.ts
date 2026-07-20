@@ -11,7 +11,12 @@ function formatShortNumber(value: number | null, digits: number): string {
   return value === null || !Number.isFinite(value) ? '—' : value.toFixed(digits)
 }
 const POPOVER_WIDTH = 340
+// Starting height only. The popover is measured against its rendered content
+// before each show, because the natural height depends on fonts and locale and
+// a fixed value clips the actions row on displays or themes that render taller.
 const POPOVER_HEIGHT = 430
+const POPOVER_MIN_HEIGHT = 240
+const POPOVER_MARGIN = 16
 
 // System-tray presence: tooltip with live stats, a compact popover on click,
 // and the reason the app can keep collecting with the main window closed.
@@ -72,7 +77,7 @@ export class TrayController {
       this.popover.hide()
       return
     }
-    this.showPopover()
+    void this.showPopover()
   }
 
   private ensurePopover(): BrowserWindow {
@@ -106,22 +111,52 @@ export class TrayController {
     return window
   }
 
-  private showPopover(): void {
+  // Ask the renderer how tall its content actually is, then clamp to what the
+  // display can show. Falls back to the starting height if the measurement is
+  // unavailable, which is better than assuming a value that may clip.
+  private async measureContentHeight(window: BrowserWindow, available: number): Promise<number> {
+    try {
+      const measured = (await window.webContents.executeJavaScript(
+        'Math.ceil(document.documentElement.scrollHeight)',
+        true
+      )) as unknown
+      if (typeof measured !== 'number' || !Number.isFinite(measured) || measured <= 0) return POPOVER_HEIGHT
+      return Math.min(Math.max(Math.round(measured), POPOVER_MIN_HEIGHT), available)
+    } catch {
+      return POPOVER_HEIGHT
+    }
+  }
+
+  private async showPopover(): Promise<void> {
     if (!this.tray) return
     const window = this.ensurePopover()
+    if (window.webContents.isLoading()) {
+      await new Promise<void>((resolve) => window.webContents.once('did-finish-load', () => resolve()))
+    }
+    if (window.isDestroyed()) return
+
     const trayBounds = this.tray.getBounds()
     const workArea = screen.getDisplayNearestPoint({ x: trayBounds.x, y: trayBounds.y }).workArea
+    const height = await this.measureContentHeight(window, Math.max(POPOVER_MIN_HEIGHT, workArea.height - POPOVER_MARGIN))
+    if (window.isDestroyed()) return
+    window.setSize(POPOVER_WIDTH, height)
+
     const x = Math.round(
       Math.min(
         Math.max(trayBounds.x + trayBounds.width / 2 - POPOVER_WIDTH / 2, workArea.x + 8),
         workArea.x + workArea.width - POPOVER_WIDTH - 8
       )
     )
-    // Taskbar at the bottom → popover above the tray; otherwise below it.
-    const y =
+    // Taskbar at the bottom → popover above the tray; otherwise below it. Either
+    // way it is kept inside the work area, since a short screen can leave less
+    // room below the tray than the popover needs.
+    const preferred =
       trayBounds.y > workArea.y + workArea.height / 2
-        ? Math.round(trayBounds.y - POPOVER_HEIGHT - 8)
-        : Math.round(trayBounds.y + trayBounds.height + 8)
+        ? trayBounds.y - height - 8
+        : trayBounds.y + trayBounds.height + 8
+    const y = Math.round(
+      Math.min(Math.max(preferred, workArea.y + 8), workArea.y + workArea.height - height - 8)
+    )
     window.setPosition(x, y)
     window.show()
     window.focus()

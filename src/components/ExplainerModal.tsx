@@ -80,8 +80,8 @@ export function MetricExplainerModal({
             <b>Good</b>
             <p>{explainer.good}</p>
           </div>
-          <div className="bad-box">
-            <b>Bad</b>
+          <div className={explainer.badTone === 'notice' ? 'notice-box' : 'bad-box'}>
+            <b>{explainer.badTone === 'notice' ? 'Notice' : 'Bad'}</b>
             <p>{explainer.bad}</p>
           </div>
         </div>

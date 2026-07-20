@@ -11,7 +11,7 @@ import {
   Timer,
   Zap
 } from 'lucide-react'
-import type { HealthScoreBreakdown } from '../../shared/score'
+import { scoreLabel, scoreTone, type HealthScoreBreakdown } from '../../shared/score'
 import type { DishLocation, Settings, StoredSample } from '../../shared/types'
 import { formatDuration, formatNumber } from '../lib/format'
 import type { MetricId } from '../lib/explainers'
@@ -52,7 +52,7 @@ export function StatusSidebar({
               <small>/ 100</small>
             </div>
             <div>
-              <strong>{score >= 85 ? 'Healthy' : score >= 60 ? 'Degraded' : 'Attention'}</strong>
+              <strong>{scoreLabel(score)}</strong>
               <p>
                 Current link health — recovers as soon as issues clear ·{' '}
                 {breakdownOpen ? 'click to hide breakdown' : 'click for breakdown'}
@@ -177,6 +177,3 @@ function StatusCard({
   )
 }
 
-function scoreTone(score: number): string {
-  return score >= 85 ? 'good' : score >= 60 ? 'warn' : 'bad'
-}

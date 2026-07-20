@@ -305,3 +305,14 @@ export function computeLiveHealthScore({
 function liveSeverityPoints(severity: Severity): number {
   return severity === 'critical' ? 30 : severity === 'high' ? 18 : 8
 }
+
+// One set of score bands for every surface that draws the score, so the tray
+// popover and the dashboard sidebar can never disagree about what counts as
+// healthy.
+export function scoreTone(score: number): 'good' | 'warn' | 'bad' {
+  return score >= 85 ? 'good' : score >= 60 ? 'warn' : 'bad'
+}
+
+export function scoreLabel(score: number): string {
+  return score >= 85 ? 'Healthy' : score >= 60 ? 'Degraded' : 'Attention'
+}
