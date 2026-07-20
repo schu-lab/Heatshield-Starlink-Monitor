@@ -42,9 +42,10 @@ the 30-day range selected.*
   ping/traceroute/DNS diagnostics, and an optional token-protected localhost API.
 - **Dish insights** - obstruction map, hardware and firmware details, alignment, GPS
   readiness, outage history, and an inferred sky view built from public TLE data.
-- **Touchscreen kiosk** - a compact 1024x600 interface with native touch scrolling,
-  mouse drag scrolling, hidden scrollbars, large controls, fullscreen handling, a
-  guarded Quit button, and a Zulu clock.
+- **Touchscreen kiosk** - a compact operator interface for small touch panels,
+  tested at 1024x600 on a Raspberry Pi display and 1280x800 on a Steam Deck, with
+  native touch scrolling, mouse drag scrolling, hidden scrollbars, large controls,
+  fullscreen handling, a guarded Quit button, and a Zulu clock.
 
 Heatshield is read-only toward the dish. It requests local status, history,
 obstruction, location, and diagnostic data; it never reboots, stows, or reconfigures
@@ -177,6 +178,10 @@ ssh deck@YOUR_DECK chmod +x ~/Applications/Heatshield.AppImage
 Building the AppImage compiles `better-sqlite3` against Electron, so the build
 machine needs a C++ toolchain (`build-essential` on Debian or Ubuntu).
 
+The AppImage is x86_64, matching the Deck. It will not run on a 64-bit Raspberry
+Pi, which is `aarch64` - build that one from source as above so the native SQLite
+module is compiled for its own architecture.
+
 ### Add a desktop launcher
 
 Create `~/Desktop/Heatshield.desktop` on the Deck with the following content,
@@ -223,6 +228,11 @@ Choose 6h, 24h, 3d, 7d, 14d, or 30d above the charts. The 14d and 30d ranges are
 aggregated inside SQLite - both the charts and the thermal ribbon - so the dashboard
 stays responsive once the database holds hundreds of thousands of samples. CSV export
 and PDF reports always read the stored samples. Expand any chart for a larger view.
+
+6h and 24h are recomputed on every five-second poll. Ranges of 3d and longer are
+reused for up to a minute, because one chart point on those ranges already spans
+nine minutes or more and recomputing it every poll cost real battery on handheld
+hardware. The live status column, health score, and alerts are never cached.
 
 The current-session banner follows live health and explains whether the system is
 healthy, degraded, unreachable, or in a thermal state. Select the Health Score card
@@ -292,6 +302,11 @@ The exact path is shown in the footer.
 - **Restore database** validates the selected file, creates a safety backup, restores
   it, and restarts Heatshield.
 - Use the in-app backup command instead of copying a live database and WAL by hand.
+- Heatshield checks the database on startup. If it cannot be opened - corruption or
+  a truncated write after power loss - Heatshield reports the reason and the file
+  path instead of starting, and offers to open the containing folder. Restore a
+  backup over that file, or move it aside to start from an empty database; moving
+  it aside keeps the unreadable copy for recovery.
 
 The optional sky view may download public Starlink TLE data from CelesTrak. Speed
 tests communicate with Cloudflare only when started by the operator. Heatshield does
@@ -338,9 +353,11 @@ grpcurl -plaintext -d '{"get_history":{}}' 192.168.100.1:9200 SpaceX.API.Device.
 
 ### Kiosk does not fill the screen
 
-Confirm the desktop session uses Wayland and launch Electron with both
-`--ozone-platform=wayland` and `--kiosk`. The fullscreen toggle in the top-right
-corner can restore kiosk mode if it was exited manually.
+Match the backend flag to the session rather than copying it between machines.
+A Raspberry Pi running a Wayland session needs `--ozone-platform=wayland`;
+SteamOS Desktop Mode runs KDE on X11, where that flag fails and must be
+omitted. `--kiosk` is required either way. The fullscreen toggle in the
+top-right corner can restore kiosk mode if it was exited manually.
 
 On a display whose resolution exactly matches the kiosk window (1024x600), leaving
 fullscreen gives the window back its 1024x600 size, which no longer fits once the

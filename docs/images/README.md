@@ -16,7 +16,7 @@ exact filenames so the main [`README.md`](../../README.md) picks them up:
 | --- | --- |
 | `raspberry-pi-kiosk.png` | The live 1024x600 Raspberry Pi touchscreen kiosk with the Zulu clock, version badge, touch controls, and 30-day telemetry selected. |
 | `steam-deck-kiosk.gif` | A recording of the Steam Deck kiosk: tapping the desktop launcher, then scrolling the dashboard by touch. |
-| `dashboard.png` | The current v0.1.4 telemetry console — version badge, stacked live timestamp, health-aware current-session bar, compact actions, charts, downtime, and thermal ribbon. |
+| `dashboard.png` | The current v0.1.5 telemetry console — version badge, stacked live timestamp, health-aware current-session bar, compact actions, charts, downtime, and thermal ribbon. |
 | `overheat-markers.png` | The four-chart grid during a thermal event, showing the orange throttle and red shutdown markers. |
 | `thermal-ribbon.png` | The daily-aligned thermal ribbon (3d or 7d range) showing a recurring pattern (the signature view). |
 | `insights-skymap.png` | The **Insights** view with the SNR obstruction sky map and dish hardware/firmware panel. Needs a live dish. |
